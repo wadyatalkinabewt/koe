@@ -85,10 +85,13 @@ instance, confirm that no snippet or Scribe recording is active.
   states preserve fixed card/control geometry and the recording duration.
 - Scribe sends one aligned mono upload. ElevenLabs explicitly sets
   `use_multi_channel=false`; other adapters receive that same mono file.
-- OpenRouter is confined to Scribe post-processing and requires Zero Data
-  Retention. A missing key skips that optional stage; a provider failure leaves
-  the transcript as the sole deliverable and never produces a diagnostic
-  `summary.pdf` or `summary.md`.
+- OpenRouter post-processing uses `google/gemini-4-hydrogen` with explicit
+  `reasoning.effort=medium` for meeting and recording summaries. Requests retain
+  `provider.zdr=true`; routing follows the account/guardrail Safety Retention
+  choice, so this is not an independent strict-zero-retention guarantee. There
+  is no automatic privacy downgrade or model fallback. A missing key skips that
+  optional stage; a provider failure leaves the transcript as the sole
+  deliverable and never produces a diagnostic `summary.pdf` or `summary.md`.
 - Successfully decoded ElevenLabs responses are deleted by transcription ID.
 - Deepgram and Mistral return no equivalent deletable transcript ID; their
   provider retention policies apply and are documented in the README matrix.

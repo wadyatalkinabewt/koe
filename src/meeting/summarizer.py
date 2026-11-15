@@ -1,8 +1,8 @@
 """Contextual speaker resolution and meeting summarization via OpenRouter.
 
-Default model is google/gemini-3.7-flash via OpenRouter. Provider selection is
-left to OpenRouter so account privacy policies and available endpoints are
-respected. To switch models, change SummarizerClient.MODEL.
+Default model is google/gemini-4-hydrogen with medium reasoning via OpenRouter.
+Provider selection is left to OpenRouter so account privacy policies and
+available endpoints are respected. To switch models, change SummarizerClient.MODEL.
 """
 
 import json
@@ -117,7 +117,7 @@ def replace_speaker_labels(text: str, mapping: dict[str, str]) -> str:
 class SummarizerClient:
     """Client for AI-powered meeting summarization via OpenRouter."""
 
-    MODEL = "google/gemini-3.7-flash"
+    MODEL = "google/gemini-4-hydrogen"
     MAX_RETRIES = 3
     INITIAL_RETRY_DELAY = 2.0  # seconds
     REQUEST_TIMEOUT = 300  # 5 minutes per attempt
@@ -175,9 +175,10 @@ class SummarizerClient:
             "messages": [{"role": "user", "content": prompt}],
             "max_tokens": 4096,
             "temperature": 0.0,
+            "reasoning": {"effort": "medium"},
             "response_format": {"type": "json_object"},
-            # Fail closed instead of routing meeting text to a provider endpoint
-            # that retains prompts or responses.
+            # OpenRouter applies account/guardrail Safety Retention choices;
+            # this flag alone does not guarantee strict zero retention.
             "provider": {"zdr": True},
         }
         headers = {

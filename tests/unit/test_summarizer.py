@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from meeting import summarizer
 
 SUMMARY_MARKDOWN = (
@@ -21,7 +23,7 @@ def _payload(*, summary=SUMMARY_MARKDOWN, inferences=None):
     )
 
 
-def test_summarizer_uses_gemini_37_structured_output_and_openrouter_routing(
+def test_summarizer_uses_hydrogen_medium_structured_output_and_openrouter_routing(
     monkeypatch,
 ):
     captured = {}
@@ -44,9 +46,32 @@ def test_summarizer_uses_gemini_37_structured_output_and_openrouter_routing(
 
     assert "## Open Questions" in result.summary
     assert result.speaker_mapping == {}
-    assert captured["body"]["model"] == "google/gemini-3.7-flash"
+    assert captured["body"]["model"] == "google/gemini-4-hydrogen"
+    assert captured["body"]["reasoning"] == {"effort": "medium"}
     assert captured["body"]["response_format"] == {"type": "json_object"}
     assert captured["body"]["provider"] == {"zdr": True}
+
+
+def test_privacy_routing_rejection_does_not_downgrade_or_switch_models(monkeypatch):
+    calls = []
+
+    class Response:
+        status_code = 404
+        text = "No endpoints found matching your data policy"
+
+    def fake_post(_url, **kwargs):
+        calls.append(kwargs["json"])
+        return Response()
+
+    monkeypatch.setattr(summarizer.requests, "post", fake_post)
+
+    with pytest.raises(Exception, match="No endpoints found matching your data policy"):
+        summarizer.SummarizerClient(api_key="test-key").analyze("# Synthetic meeting")
+
+    assert len(calls) == 1
+    assert calls[0]["model"] == "google/gemini-4-hydrogen"
+    assert calls[0]["reasoning"] == {"effort": "medium"}
+    assert calls[0]["provider"] == {"zdr": True}
 
 
 def test_summary_metadata_prefers_meeting_title_after_host_notes():

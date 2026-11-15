@@ -151,10 +151,13 @@ Settings. Shared-room recordings keep honest generic labels unless the optional
 OpenRouter analysis proposes a name with exact transcript evidence that passes
 local validation.
 
-OpenRouter is used only for Scribe post-processing. Requests require a Zero Data
-Retention endpoint and must produce Summary, Key Decisions, Topics Discussed,
-Action Items, and Open Questions. Missing configuration and provider failures
-never turn diagnostic text into a summary deliverable.
+OpenRouter is used only for optional meeting/recording post-processing, using
+Gemini 4 Hydrogen with medium reasoning. Requests send `provider.zdr=true`, but
+OpenRouter applies the account/guardrail Safety Retention choice; the flag alone
+does not guarantee strict zero retention. There is no automatic privacy downgrade
+or model fallback. Summaries must produce Summary, Key Decisions, Topics
+Discussed, Action Items, and Open Questions. Missing configuration and provider
+failures never turn diagnostic text into a summary deliverable.
 
 ## Transcribing an existing recording
 

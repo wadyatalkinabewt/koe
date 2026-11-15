@@ -49,10 +49,10 @@ sync, duplicating speakers, or doubling the transcription work.
   resolution, summarisation, and document rendering are separate modules.
   ElevenLabs Scribe v3 is the default transcription adapter; Deepgram Nova-3
   and Mistral Voxtral implement the same Snippet and Scribe contracts.
-- **The optional summary model is easy to swap within OpenRouter.** It is
-  selected in one place and sits behind a structured JSON contract. A
-  replacement model still needs to honour that contract and pass the summary
-  tests.
+- **Optional summaries use Gemini 4 Hydrogen through OpenRouter with medium
+  reasoning.** The model is selected in one place and sits behind a structured
+  JSON contract. A replacement model still needs to honour that contract and
+  pass the summary tests.
 - **Post-transcription corrections are local and provider-independent.** They
   can fix recurring names or jargon without sending a private dictionary to a
   model provider.
@@ -79,8 +79,9 @@ The source map and the invariants between those modules are documented in
   policies therefore apply.
 - Meeting source audio is retained only when enabled. Failed transcription
   attempts preserve recovery audio instead of silently destroying it.
-- OpenRouter is confined to meeting post-processing and must use a Zero Data
-  Retention endpoint.
+- OpenRouter is confined to optional meeting/recording post-processing. Koe
+  sends `provider.zdr=true`, which follows the account/guardrail Safety Retention
+  settings; that flag alone does not guarantee strict zero retention.
 - Custom corrections, settings, secrets, logs, recordings, and generated
   documents are excluded from Git.
 
