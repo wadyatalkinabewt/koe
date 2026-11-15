@@ -37,7 +37,7 @@ from utils import ConfigManager
 _DEBUG_LOG = logs_dir() / "debug.log"
 _DEBUG_LOG.parent.mkdir(parents=True, exist_ok=True)
 
-MAX_SNIPPETS = 5
+MAX_SNIPPETS = 25
 MAX_DEBUG_SNIPPETS = 5
 CHUNK_SECONDS = 10 * 60
 GROUP_TRANSCRIPTION_TIMEOUT = 15 * 60
@@ -89,7 +89,7 @@ def _get_snippets_dir() -> Path:
 
 
 def save_rolling_transcription(text: str) -> None:
-    """Save the newest snippet as snippet_1.md and retain five Markdown files."""
+    """Save the newest snippet as snippet_1.md and retain 25 Markdown files."""
     if not text or not text.strip():
         return
     try:

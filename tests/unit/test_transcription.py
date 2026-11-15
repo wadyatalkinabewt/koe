@@ -17,6 +17,27 @@ def _config_section(*keys):
     return {}
 
 
+def test_rotating_snippets_keep_latest_25_without_touching_other_files(tmp_path, monkeypatch):
+    import transcription
+
+    snippets = tmp_path / "snippets"
+    snippets.mkdir()
+    unrelated = snippets / "notes.md"
+    unrelated.write_text("Keep this file.", encoding="utf-8")
+    monkeypatch.setattr(transcription, "_get_snippets_dir", lambda: snippets)
+
+    assert transcription.MAX_SNIPPETS == 25
+    assert transcription.MAX_DEBUG_SNIPPETS == 5
+    for number in range(1, 28):
+        transcription.save_rolling_transcription(f"entry {number}")
+
+    assert len(list(snippets.glob("snippet_*.md"))) == 25
+    for index in range(1, 26):
+        content = (snippets / f"snippet_{index}.md").read_text(encoding="utf-8")
+        assert content.endswith(f"entry {28 - index}\n")
+    assert unrelated.read_text(encoding="utf-8") == "Keep this file."
+
+
 @pytest.mark.parametrize(
     "options",
     [

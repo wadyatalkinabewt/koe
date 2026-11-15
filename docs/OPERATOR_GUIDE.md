@@ -4,7 +4,7 @@
 
 The snippet hotkey is press-to-toggle. A second press stops capture, sends the
 audio to the transcription provider selected during setup, copies the formatted
-result to the clipboard, and rotates five local Markdown snippets. Snippet
+result to the clipboard, and rotates 25 local Markdown snippets. Snippet
 audio is transient on normal completion. Cancellation from the Listening card
 or a failed transcription atomically saves one `recoverable-snippet.wav` in
 Koe's logs folder. Cancelled audio is not transcribed, and saving failed
