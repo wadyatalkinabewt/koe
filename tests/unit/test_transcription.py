@@ -17,21 +17,64 @@ def _config_section(*keys):
     return {}
 
 
-def test_request_is_fixed_to_scribe_v2_no_verbatim(monkeypatch):
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"timestamps": False},  # Snippets
+        {"diarize": True},  # Group Scribe / mixed-channel recordings
+        {"diarize": True, "num_speakers": 2},  # One-on-one Scribe
+        {"diarize": False},  # Single speaker / locally attributed recordings
+    ],
+)
+def test_request_is_fixed_to_scribe_v3_no_verbatim(monkeypatch, options):
     import transcription
 
     monkeypatch.setattr(
         transcription.ConfigManager, "get_config_section", _config_section
     )
-    data = transcription._elevenlabs_request_data()
+    data = transcription._elevenlabs_request_data(**options)
 
-    assert ("model_id", "scribe_v2") in data
+    assert [value for key, value in data if key == "model_id"] == ["scribe_v3"]
     assert ("no_verbatim", "true") in data
     assert ("tag_audio_events", "false") in data
     assert ("use_multi_channel", "false") in data
-    assert ("timestamps_granularity", "word") in data
-    assert not any(key in ("diarize", "use_speaker_library") for key, _value in data)
+    expected_timestamps = "none" if options.get("timestamps") is False else "word"
+    assert ("timestamps_granularity", expected_timestamps) in data
+    assert (("diarize", "true") in data) == bool(options.get("diarize"))
+    assert not any(key == "use_speaker_library" for key, _value in data)
     assert not any(key == "language_code" for key, _value in data)
+    assert not any(
+        key in ("numbers_format", "secondary_language_codes", "keyterms", "transcript_edit")
+        for key, _value in data
+    )
+
+
+def test_snippet_dispatch_uploads_scribe_v3_without_timestamps(monkeypatch):
+    import transcription
+
+    monkeypatch.setattr(
+        transcription.ConfigManager, "get_config_section", _config_section
+    )
+    monkeypatch.setattr(transcription, "transcription_provider", lambda: "elevenlabs")
+    monkeypatch.setattr(transcription, "_api_key_from_env", lambda *_names: "test-key")
+    monkeypatch.setattr(transcription, "save_rolling_transcription", lambda *_args: None)
+    monkeypatch.setattr(transcription, "save_transcription_debug", lambda *_args: None)
+    captured = []
+
+    def fake_post(buffer, data, api_key, timeout, **kwargs):
+        captured.append(data)
+        assert buffer.read(4) == b"RIFF"
+        return {"text": "Hello."}, None
+
+    monkeypatch.setattr(transcription, "_elevenlabs_post", fake_post)
+
+    assert transcription.transcribe(np.zeros(16000, dtype=np.int16)).strip() == "Hello."
+    assert len(captured) == 1
+    assert ("model_id", "scribe_v3") in captured[0]
+    assert ("timestamps_granularity", "none") in captured[0]
+    assert ("no_verbatim", "true") in captured[0]
+    assert ("use_multi_channel", "false") in captured[0]
 
 
 def test_configured_language_is_sent(monkeypatch):
@@ -364,6 +407,9 @@ def test_group_file_path_streams_one_request_with_speaker_options(
     )
 
     assert len(captured) == 1
+    assert ("model_id", "scribe_v3") in captured[0][1]
+    assert ("no_verbatim", "true") in captured[0][1]
+    assert ("use_multi_channel", "false") in captured[0][1]
     assert ("diarize", "true") in captured[0][1]
     assert ("timestamps_granularity", "word") in captured[0][1]
     assert ("use_speaker_library", "true") in captured[0][1]
@@ -498,7 +544,7 @@ def test_group_upload_retries_wrapped_write_timeout_from_byte_zero(
 
     result, error = transcription._elevenlabs_post_file(
         wav_path,
-        [("model_id", "scribe_v2")],
+        [("model_id", "scribe_v3")],
         "test-key",
         timeout=900,
     )
@@ -557,7 +603,7 @@ def test_snippet_returns_while_background_deletion_is_blocked(monkeypatch, delet
     try:
         result, error = transcription._elevenlabs_post(
             io.BytesIO(b"RIFF"),
-            [("model_id", "scribe_v2")],
+            [("model_id", "scribe_v3")],
             "test-key",
             timeout=180,
         )
@@ -620,7 +666,7 @@ def test_meeting_response_is_deleted_after_successful_receipt(tmp_path, monkeypa
 
     result, error = transcription._elevenlabs_post_file(
         wav_path,
-        [("model_id", "scribe_v2")],
+        [("model_id", "scribe_v3")],
         "test-key",
         timeout=900,
     )
@@ -656,7 +702,7 @@ def test_invalid_transcription_response_is_not_deleted(monkeypatch):
 
     result, error = transcription._elevenlabs_post(
         io.BytesIO(b"RIFF"),
-        [("model_id", "scribe_v2")],
+        [("model_id", "scribe_v3")],
         "test-key",
         timeout=180,
     )
@@ -721,7 +767,7 @@ def test_group_upload_timeout_scales_for_very_slow_connections(tmp_path, monkeyp
 
     result, error = transcription._elevenlabs_post_file(
         wav_path,
-        [("model_id", "scribe_v2")],
+        [("model_id", "scribe_v3")],
         "test-key",
         timeout=900,
     )
@@ -759,7 +805,7 @@ def test_group_upload_does_not_retry_ambiguous_read_timeout(tmp_path, monkeypatc
 
     result, error = transcription._elevenlabs_post_file(
         wav_path,
-        [("model_id", "scribe_v2")],
+        [("model_id", "scribe_v3")],
         "test-key",
         timeout=900,
     )

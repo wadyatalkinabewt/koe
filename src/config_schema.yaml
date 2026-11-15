@@ -50,7 +50,7 @@ transcription_options:
       - elevenlabs
       - deepgram
       - mistral
-    description: "Speech-to-text adapter: ElevenLabs Scribe v2, Deepgram Nova-3, or Mistral Voxtral."
+    description: "Speech-to-text adapter: ElevenLabs Scribe v3, Deepgram Nova-3, or Mistral Voxtral."
   corrections:
     value: {}
     type: dict

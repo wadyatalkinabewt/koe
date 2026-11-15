@@ -65,7 +65,7 @@ Normal process exit lets pending requests and remote cleanup finish.
 
 ## Transcription provider setup
 
-First-run setup offers ElevenLabs Scribe v2, Deepgram Nova-3, and Mistral
+First-run setup offers ElevenLabs Scribe v3, Deepgram Nova-3, and Mistral
 Voxtral Mini Transcribe 2. The API-key link and validation request change with
 the selected provider, and Koe saves the selection only after that provider's
 speech-to-text endpoint accepts the key.

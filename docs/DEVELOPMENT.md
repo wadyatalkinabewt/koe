@@ -60,7 +60,7 @@ instance, confirm that no snippet or Scribe recording is active.
 
 ## Invariants
 
-- ElevenLabs Scribe v2 is the default transcription backend. Deepgram Nova-3
+- ElevenLabs Scribe v3 is the default transcription backend. Deepgram Nova-3
   and Mistral Voxtral adapters declare the same Snippet and Scribe contracts.
 - First-run setup persists the selected provider and matching environment key
   only after a real request to that provider's speech-to-text endpoint succeeds.

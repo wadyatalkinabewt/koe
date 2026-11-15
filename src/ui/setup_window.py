@@ -35,7 +35,7 @@ ELEVENLABS_BATCH_SCRIBE_TOKEN_URL = (
 PROVIDERS = {
     "elevenlabs": {
         "name": "ElevenLabs",
-        "model": "Scribe v2",
+        "model": "Scribe v3",
         "env_key": "ELEVENLABS_API_KEY",
         "key_url": "https://elevenlabs.io/app/api/api-keys",
     },

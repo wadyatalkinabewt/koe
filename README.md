@@ -47,7 +47,7 @@ sync, duplicating speakers, or doubling the transcription work.
 
 - **The pipeline is modular.** Capture, transcription, correction, speaker
   resolution, summarisation, and document rendering are separate modules.
-  ElevenLabs Scribe v2 is the default transcription adapter; Deepgram Nova-3
+  ElevenLabs Scribe v3 is the default transcription adapter; Deepgram Nova-3
   and Mistral Voxtral implement the same Snippet and Scribe contracts.
 - **The optional summary model is easy to swap within OpenRouter.** It is
   selected in one place and sits behind a structured JSON contract. A
@@ -126,9 +126,21 @@ end-to-end certification.
 
 | Provider | Model | Snippet | Scribe speaker handling | Request limit enforced by Koe | ZDR | Post-response deletion |
 |---|---|---:|---|---|---|---|
-| ElevenLabs | Scribe v2 | Yes | All four modes; native diarization and one-on-one speaker cap | 3 GB / 10 hours | Enterprise option; not required | Koe deletes by transcription ID |
+| ElevenLabs | Scribe v3 | Yes | All four modes; native diarization and one-on-one speaker cap | 3 GB / 10 hours | Enterprise option; not required | Koe deletes by transcription ID |
 | Deepgram | Nova-3 | Yes | All four modes; native batch diarization (`latest`) | 2 GB | Account/contract dependent; not required | No deletable transcript ID returned |
 | Mistral | Voxtral Mini Transcribe 2 | Yes | All four modes; native diarized segments | 500 MB / 60 minutes | Account/contract dependent; not required | No deletable transcript ID returned |
+
+All ElevenLabs routes explicitly request `scribe_v3`: Snippets, all four Scribe
+modes, and existing-recording transcription through either the CLI or GUI. They
+upload completed audio, so none uses the separate `scribe_v3_live` streaming
+model. Existing cleanup (`no_verbatim=true`), mono uploads, speaker handling,
+and provider-side transcript deletion are unchanged.
+
+Scribe v3 also offers optional `numbers_format` (`digits` or `words`) and
+`secondary_language_codes` API fields. Koe leaves both unset: the model chooses
+number formatting and the existing language setting remains in effect. No new
+Koe flag or configuration migration is needed. Paid keyterm prompting and
+transcript editing are not enabled automatically.
 
 First-run setup writes the selected provider and matching key. To switch an
 existing source checkout manually, add its key to `.env` and select the adapter

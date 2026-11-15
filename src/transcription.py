@@ -4,7 +4,7 @@ The module has two public entry points:
 - ``transcribe`` returns paste-ready text for a hotkey snippet.
 - ``transcribe_file_segments`` returns timestamped, diarized meeting segments.
 
-ElevenLabs Scribe v2 remains the default. Deepgram Nova-3 and Mistral Voxtral
+ElevenLabs Scribe v3 remains the default. Deepgram Nova-3 and Mistral Voxtral
 implement the same two public contracts. Snippets may be split into ten-minute
 requests. Scribe sends its full mixed meeting file once so diarized speaker IDs
 stay coherent.
@@ -243,14 +243,14 @@ def _elevenlabs_request_data(
     num_speakers: int | None = None,
     timestamps: bool = True,
 ) -> list[tuple[str, str]]:
-    """Build the shared Scribe v2 form fields for every Koe STT request."""
+    """Build the shared Scribe v3 form fields for every Koe STT request."""
     if num_speakers is not None and not 1 <= int(num_speakers) <= 32:
         raise ValueError("num_speakers must be between 1 and 32")
     model_options = ConfigManager.get_config_section("model_options") or {}
     common = model_options.get("common", {}) or {}
 
     data = [
-        ("model_id", "scribe_v2"),
+        ("model_id", "scribe_v3"),
         ("tag_audio_events", "false"),
         ("timestamps_granularity", "word" if timestamps else "none"),
         ("file_format", "other"),
@@ -957,7 +957,7 @@ def transcribe_elevenlabs(
     *,
     status_callback: Callable[[str], None] | None = None,
 ) -> str:
-    """Return flat Scribe v2 text for snippet-style audio."""
+    """Return flat Scribe v3 text for snippet-style audio."""
     api_key = _api_key_from_env(*ELEVENLABS_API_KEY_NAMES)
     if not api_key:
         _debug("ELEVENLABS_API_KEY not set")
