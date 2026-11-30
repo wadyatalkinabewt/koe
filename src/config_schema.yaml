@@ -43,14 +43,6 @@ model_options:
 # Deterministic local post-transcription corrections. This mapping remains
 # private in config.yaml and is never sent to a provider.
 transcription_options:
-  provider:
-    value: elevenlabs
-    type: str
-    options:
-      - elevenlabs
-      - deepgram
-      - mistral
-    description: "Speech-to-text adapter: ElevenLabs Scribe v3, Deepgram Nova-3, or Mistral Voxtral."
   corrections:
     value: {}
     type: dict

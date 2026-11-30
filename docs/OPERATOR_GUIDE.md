@@ -2,17 +2,21 @@
 
 ## Snippets
 
-The snippet hotkey is press-to-toggle. A second press stops capture, sends the
-audio to the transcription provider selected during setup, copies the formatted
-result to the clipboard, and rotates 25 local Markdown snippets. Snippet
-audio is transient on normal completion. Cancellation from the Listening card
-or a failed transcription atomically saves one `recoverable-snippet.wav` in
-Koe's logs folder. Cancelled audio is not transcribed, and saving failed
-audio does not send another provider request. Failure notifications report
-whether the audio was saved. The next Snippet start deletes that recovery file
-before recording, so recover or copy it before starting another Snippet.
-Source runs use `<checkout>\logs\recoverable-snippet.wav`; packaged installs
-use `%LOCALAPPDATA%\Koe\logs\recoverable-snippet.wav`.
+The snippet hotkey is press-to-toggle (`Ctrl+Shift+Space` by default). A second
+press stops capture, sends the audio to ElevenLabs Scribe v3, copies the
+formatted result to the clipboard (with a trailing space), and rotates 25 local
+Markdown snippets. You can also trigger snippet toggle from a mouse side button
+or macro pad either by binding that button to the configured hotkey chord or by
+launching `.\.venv\Scripts\pythonw.exe run.py --snippet`.
+
+Snippet audio is transient on normal completion. Cancellation from the Listening
+card or a failed transcription atomically saves one `recoverable-snippet.wav` in
+Koe's logs folder. Cancelled audio is not transcribed, and saving failed audio
+does not send another provider request. Failure notifications report whether the
+audio was saved. The next Snippet start deletes that recovery file before
+recording, so recover or copy it before starting another Snippet. Source runs
+use `<checkout>\logs\recoverable-snippet.wav`; packaged installs use
+`%LOCALAPPDATA%\Koe\logs\recoverable-snippet.wav`.
 
 Starting a Snippet clears Windows mute on the microphone Koe actually opens,
 before audio capture starts. It leaves that microphone unmuted afterwards,
@@ -29,8 +33,8 @@ successful response still saves the text to the rotating Snippets files. The
 request and any allowed retries continue in the background; the card does not
 reopen. Dismissal has the same behaviour while **Retrying**.
 
-ElevenLabs snippets use one shared budget of **three upload attempts per audio
-chunk** (long snippets are split into ten-minute chunks):
+Snippets use one shared budget of **three upload attempts per audio chunk**
+(long snippets are split into ten-minute chunks):
 
 - The initial request may get one parallel recovery request if it stays pending
   for 15 seconds. The first nonempty successful result is used once; any late
@@ -42,9 +46,10 @@ chunk** (long snippets are split into ten-minute chunks):
   **10 seconds before attempt 3**, or longer if `Retry-After` requests it. A
   parallel recovery already counts as attempt 2, leaving at most one more
   attempt. No 429 retry starts while another request for that chunk is pending.
-- Connection establishment has a 10-second timeout and retains one immediate
-  retry when it times out before upload. That retry uses the same three-attempt
-  budget. Subsequent attempts do not each get another parallel recovery.
+- Connection establishment has a 10-second timeout and retains one pre-upload
+  retry (immediately after a connect timeout, or after a 2-second pause on DNS
+  or refused-connection errors). That retry uses the same three-attempt budget.
+  Subsequent attempts do not each get another parallel recovery.
 - Authentication, payment, quota, unknown errors, and ambiguous post-upload
   timeouts do not trigger this retry sequence. A valid empty success is not
   retried. Only the rejected chunk is resubmitted, not earlier completed chunks.
@@ -56,29 +61,26 @@ do not generate error notifications. The normal busy-response sequence adds
 15 seconds of deliberate waiting, plus request time; a server `Retry-After`
 instruction can make it longer. If the sequence fails, the card says **Failed**
 and the notification reports whether the full original audio was saved to the
-single recovery WAV described above. Scribe and existing-recording transcription
+single recovery WAV described above. Scribe and existing-file transcription
 keep their separate single-upload behaviour; this retry budget is Snippet-only.
 
 Timing diagnostics separate connection, upload, and waiting for response
 headers; the last stage still combines network delay with provider processing.
 Normal process exit lets pending requests and remote cleanup finish.
 
-## Transcription provider setup
+## API key setup
 
-First-run setup offers ElevenLabs Scribe v3, Deepgram Nova-3, and Mistral
-Voxtral Mini Transcribe 2. The API-key link and validation request change with
-the selected provider, and Koe saves the selection only after that provider's
-speech-to-text endpoint accepts the key.
+First-run setup validates an **ElevenLabs API key** against Speech to Text
+before saving configuration:
 
 - [ElevenLabs API keys](https://elevenlabs.io/app/api/api-keys): enable only
   **Speech to Text -> Access**. User, History, and administrative access are not
   required.
-- [Deepgram API keys](https://developers.deepgram.com/docs/create-additional-api-keys)
-- [Mistral audio transcription](https://docs.mistral.ai/studio/audio/speech_to_text/offline_transcription)
 
-The same selected adapter handles both Snippet and Scribe. An OpenRouter key is
-separate and optional; it enables meeting summaries and conservative contextual
-speaker resolution, not transcription.
+ElevenLabs Scribe v3 handles Snippets, Scribe meetings, and existing-file
+transcription. An [OpenRouter API key](https://openrouter.ai/workspaces/default/keys)
+is separate and optional; it enables meeting summaries and conservative
+contextual speaker resolution, never speech-to-text.
 
 ## Scribe meeting modes
 
@@ -98,10 +100,9 @@ a different mode.
   speakers, while loopback can still capture remote callers.
 
 Koe opens microphone and loopback together, aligns them, mixes one mono meeting
-file, and sends one transcription request through the selected adapter. Each
-adapter requests its native diarized output; ElevenLabs additionally disables
-speaker-library matching. An effectively empty loopback track is not uploaded
-or retained.
+file, and sends one Scribe v3 request with native diarization enabled and
+speaker-library matching disabled. An effectively empty loopback track is not
+uploaded or retained.
 
 ## Documents and optional audio
 
@@ -124,8 +125,8 @@ runs remove temporary audio after document generation and any requested durable
 copies have been verified.
 
 Summaries are produced only when **Generate a summary based on the
-transcript** is on in Settings. It is on by default. Turn it off to keep
-transcripts without a summary.
+transcript** is on in Settings. It is on by default for Scribe. Turn it off to
+keep transcripts without a summary.
 
 If `OPENROUTER_API_KEY` is absent, Scribe deliberately completes in
 transcript-only mode: it does not call OpenRouter or create summary files. If
@@ -159,41 +160,33 @@ or model fallback. Summaries must produce Summary, Key Decisions, Topics
 Discussed, Action Items, and Open Questions. Missing configuration and provider
 failures never turn diagnostic text into a summary deliverable.
 
-## Transcribing an existing recording
+## Transcribing an existing file
 
-Choose **Transcribe recording…** in the tray menu and pick a file. A single
-**Two or more speakers** switch says how many voices to expect, preselected from
-the file's channel count: one channel means one person, two channels means more
-than one.
+Choose **Transcribe file...** in the tray menu and pick an audio or video file.
+A single **Two or more speakers** switch says how many voices to expect,
+preselected from the file's channel count: one channel means one person, two
+channels means more than one.
 
 - **Off (one person)** labels everything with your name and skips diarization
   entirely, so no provider work is spent on a label that cannot change.
 - **On** uses the stereo channel split when the recording has one, and otherwise
-  asks the provider to separate speakers.
+  asks ElevenLabs Scribe v3 to separate speakers.
 
-No names are asked for here. Your own comes from Settings, and the other party
-comes from the recording's filename — which is why there is no field to fill in:
-a single name cannot describe a room of three speakers. Any container ffmpeg can
-decode works; the extension is never trusted for format detection.
+Your own name comes from Settings, and any descriptor comes from the source
+filename. Any container `ffmpeg` can decode works; the file extension is never
+trusted for format detection.
 
 When the recording keeps each party on its own stereo channel, speakers are
 attributed from channel energy rather than guessed by diarization. That is
 deterministic, costs no diarization work, and holds for the whole file instead
 of being decided per segment. If the channels turn out to carry the same
-signal, Koe says so and falls back to diarization.
+signal, Koe falls back to diarization with the speaker count left open.
 
-Two parties sharing one channel cannot be separated by the split; those
-recordings fall back to the provider's diarization, with the speaker count left
-open so a room recording is not capped at two.
-
-Output is written to `Documents\Koe\Transcripts\<folder>`, named the same way
-Scribe names meetings: the recording date and the other party, for example
-`26_11_06_Amy`, or `26_11_06_0210385860` when the caller was unresolved (NZ
-`+64` numbers are shown with a leading `0`). A
-second call with the same person on the same day gets `_2` appended.
-
-Each folder records which audio file produced it, so transcribing the same file
-again reuses that folder instead of calling the provider again.
+Output is written to `Documents\Koe\Transcripts\<folder>`, named from the
+recording date and filename stem (for example `26_11_06_Interview`), with `_2`
+appended when another distinct file shares the same date and label. Each folder
+records which source file produced it in `.source.json`, so transcribing the
+same unchanged file again reuses the existing folder instead of billing again.
 
 The same work is available headlessly, without Qt:
 
@@ -207,10 +200,6 @@ Scripted runs pass `generate_summary` themselves and default to `False`; the
 Settings switch governs the desktop window, never a script, so a pipeline's cost
 cannot change because of a UI preference.
 
-The transcript header records the call direction (`Outgoing call` or
-`Incoming call`) when the filename carries it. Direction is deliberately not
-part of the folder name.
-
 `ffmpeg` and `ffprobe` must be on `PATH`.
 
 ## Storage and privacy
@@ -222,12 +211,10 @@ source run keeps them in the checkout, and a frozen build keeps them in
 Durable documents always land in your Documents folder:
 
 - `%USERPROFILE%\Documents\Koe\Scribe` for Scribe meetings;
-- `%USERPROFILE%\Documents\Koe\Transcripts` for transcribed recordings;
+- `%USERPROFILE%\Documents\Koe\Transcripts` for transcribed files;
 - snippets stay beside a source checkout, or in
   `%USERPROFILE%\Documents\Koe\Snippets` for a frozen build.
 
 Every successful ElevenLabs response is deleted from ElevenLabs by its returned
 transcription ID. Deletion failures are retried and recorded locally without
-discarding the decoded transcript. Deepgram and Mistral return synchronous
-responses without an equivalent deletable transcript ID, so their account
-retention terms apply.
+discarding the decoded transcript.

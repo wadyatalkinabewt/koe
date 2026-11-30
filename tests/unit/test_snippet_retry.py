@@ -230,7 +230,6 @@ def test_result_thread_retries_only_rejected_chunk_and_recovers_whole_audio(
     install([response(text="first chunk"), response(429), response(429),
              response(200 if final_success else 429, text="second chunk")])
     monkeypatch.setattr(tr, "_api_key_from_env", lambda *_names: "test-key")
-    monkeypatch.setattr(tr, "transcription_provider", lambda: "elevenlabs")
     monkeypatch.setattr(tr, "_chunk_max_samples", lambda _rate: 1600)
     monkeypatch.setattr(tr, "_normalize_quiet_audio", lambda audio: audio)
     stored, diagnostics = [], []

@@ -44,14 +44,14 @@ instance, confirm that no snippet or Scribe recording is active.
   `logs/crash.log` for every Koe process.
 - `src/debug_log.py`: the single writer for `logs/debug.log` (dated,
   millisecond lines; 1 MB rotation keeping four backups), shared by the tray,
-  child windows and the phone watcher.
+  child windows and headless pipelines.
 - `src/main.py`: tray, hotkey, clipboard, and Scribe launch lifecycle.
 - `src/result_thread.py`: snippet capture and transcription lifecycle.
 - `src/microphone_mute.py`: Windows mute control for the selected snippet input.
-- `src/transcription.py`: provider dispatch, the shared ElevenLabs Snippet
+- `src/snippet_http.py`: per-request HTTPS stage timing for snippet uploads.
+- `src/transcription.py`: ElevenLabs Scribe v3 client, shared Snippet
   retry/slow-request recovery coordinator, custom corrections, and rotating
   snippet storage.
-- `src/providers/`: Deepgram and Mistral request/response adapters.
 - `src/meeting/capture.py`: microphone/loopback capture and mono mixing.
 - `src/meeting/app.py`: Scribe UI and single-upload worker.
 - `src/meeting/transcript.py`: Markdown transcript rendering.
@@ -60,18 +60,22 @@ instance, confirm that no snippet or Scribe recording is active.
 - `src/meeting/summary_pdf.py`: PDF summary rendering.
 - `src/recording_transcript.py`: headless transcription of existing audio files
   (ffmpeg decode, filename convention, channel attribution, documents).
-- `src/ui/transcribe_window.py`: desktop window over that headless module.
+- `src/ui/theme.py`: shared dark-slate/indigo/coral tokens and Qt stylesheets.
+- `src/ui/setup_window.py`: first-run ElevenLabs and optional OpenRouter onboarding.
+- `src/ui/settings_window.py`: autosaving desktop preferences dialog.
+- `src/ui/status_window.py`: compact always-on-top snippet status pill.
+- `src/ui/transcribe_window.py`: desktop window over `recording_transcript.py`.
 - `src/config_schema.yaml`: preference schema.
 
 ## Invariants
 
-- ElevenLabs Scribe v3 is the default transcription backend. Deepgram Nova-3
-  and Mistral Voxtral adapters declare the same Snippet and Scribe contracts.
-- First-run setup persists the selected provider and matching environment key
-  only after a real request to that provider's speech-to-text endpoint succeeds.
-- Provider credentials remain distinct: `ELEVENLABS_API_KEY`,
-  `DEEPGRAM_API_KEY`, and `MISTRAL_API_KEY`. `OPENROUTER_API_KEY` is optional
-  post-processing configuration and is never used as a transcription key.
+- ElevenLabs Scribe v3 (`scribe_v3`) is the sole speech-to-text backend across
+  Snippets, Scribe, and file transcription.
+- First-run setup persists `ELEVENLABS_API_KEY` only after verifying Speech to
+  Text access against ElevenLabs' batch Scribe token endpoint.
+- `ELEVENLABS_API_KEY` and `OPENROUTER_API_KEY` remain distinct:
+  `OPENROUTER_API_KEY` is optional post-processing configuration and is never
+  used as a speech-to-text key.
 - Every ElevenLabs request uses `no_verbatim=true`.
 - Normal Snippet audio never persists to disk. Cancellation or a failed
   transcription may retain one verified `logs/recoverable-snippet.wav`, which
@@ -79,7 +83,7 @@ instance, confirm that no snippet or Scribe recording is active.
   request; failure notifications report the save outcome and deletion warning.
 - ElevenLabs Snippets share three attempts per ten-minute audio chunk across
   the initial upload, one optional 15-second pending-request hedge, one allowed
-  pre-upload connection-timeout retry, and transient-429 retries. Busy retries
+  pre-upload connection-failure retry, and transient-429 retries. Busy retries
   wait 5/10 seconds before attempts 2/3, respecting a longer `Retry-After`.
   Only `system_busy` and `too_many_concurrent_requests` are eligible 429 codes;
   no new retry starts while another request for that chunk is pending. Retried
@@ -88,8 +92,7 @@ instance, confirm that no snippet or Scribe recording is active.
   state through the ResultThread signal to the card. `retrying` is sticky until
   completion/failure and dismissible without stopping work. All processing
   states preserve fixed card/control geometry and the recording duration.
-- Scribe sends one aligned mono upload. ElevenLabs explicitly sets
-  `use_multi_channel=false`; other adapters receive that same mono file.
+- Scribe sends one aligned mono upload with `use_multi_channel=false`.
 - OpenRouter post-processing uses `google/gemini-4-hydrogen` with explicit
   `reasoning.effort=medium` for meeting and recording summaries. Requests retain
   `provider.zdr=true`; routing follows the account/guardrail Safety Retention
@@ -98,12 +101,10 @@ instance, confirm that no snippet or Scribe recording is active.
   optional stage; a provider failure leaves the transcript as the sole
   deliverable and never produces a diagnostic `summary.pdf` or `summary.md`.
 - Successfully decoded ElevenLabs responses are deleted by transcription ID.
-- Deepgram and Mistral return no equivalent deletable transcript ID; their
-  provider retention policies apply and are documented in the README matrix.
 - Settings autosave must not restart Koe or interrupt active audio.
 - Existing recordings are decoded with ffmpeg to one 16 kHz mono upload. When
   the stereo channels carry genuinely different signals, speakers are attributed
-  from channel energy and the provider is not asked to diarize; correlated
+  from channel energy and ElevenLabs is not asked to diarize; correlated
   channels fall back to diarization. A segment whose left/right margin is too
   small keeps the previous speaker instead of flipping on cross-talk.
 - Recording transcription is idempotent: an existing `transcript.md` is reused

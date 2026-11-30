@@ -5,7 +5,7 @@ from urllib3.poolmanager import pool_classes_by_scheme
 
 @pytest.mark.parametrize("failure", [False, True])
 def test_timing_is_local_and_logged_on_success_and_timeout(monkeypatch, failure):
-    from providers import snippet_http
+    import snippet_http
 
     global_pool = pool_classes_by_scheme["https"]
     adapters = []
