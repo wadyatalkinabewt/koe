@@ -374,3 +374,74 @@ def test_speaker_mode_rejects_unknown_values(tmp_path):
 
     with pytest.raises(ValueError, match="speakers must be"):
         rt.transcribe_recording(source, speakers="everyone")
+
+
+def test_a_source_that_grows_mid_run_writes_nothing(tmp_path, monkeypatch):
+    import recording_transcript as rt
+
+    captured: dict = {}
+    _stub(monkeypatch, captured)
+    source = tmp_path / NEW_NAME
+    source.write_bytes(b"x")
+    real = rt.transcribe_file_segments
+
+    def grow_then_transcribe(*args, **kwargs):
+        source.write_bytes(b"xxxxxxxx")  # the sync tool replaced the file
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(rt, "transcribe_file_segments", grow_then_transcribe)
+    root = tmp_path / "out"
+
+    with pytest.raises(rt.SourceChangedError):
+        rt.transcribe_recording(source, output_root=root)
+
+    # Nothing may look finished: no folder, so a retry starts clean.
+    assert not root.exists() or not any(root.iterdir())
+
+
+def test_marker_records_the_size_that_was_transcribed(tmp_path, monkeypatch):
+    import json
+
+    import recording_transcript as rt
+
+    captured: dict = {}
+    _stub(monkeypatch, captured)
+    source = tmp_path / NEW_NAME
+    source.write_bytes(b"x" * 7)
+
+    result = rt.transcribe_recording(source, output_root=tmp_path / "out")
+
+    marker = json.loads((result.output_dir / ".source.json").read_text("utf-8"))
+    assert marker == {"name": NEW_NAME, "bytes": 7}
+
+
+def test_a_failed_pdf_leaves_no_transcript_that_looks_finished(tmp_path, monkeypatch):
+    import recording_transcript as rt
+
+    captured: dict = {}
+    _stub(monkeypatch, captured)
+    source = tmp_path / NEW_NAME
+    source.write_bytes(b"x")
+
+    def broken_pdf(**kwargs):
+        kwargs["output_path"].write_bytes(b"%PDF-partial")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(rt, "render_transcript_pdf", broken_pdf)
+    root = tmp_path / "out"
+
+    with pytest.raises(OSError):
+        rt.transcribe_recording(source, output_root=root)
+
+    folder = next(root.iterdir())
+    assert not (folder / "transcript.md").exists()
+    assert not (folder / "transcript.pdf").exists()
+    assert not list(folder.glob("*.tmp"))
+
+    # A retry therefore re-runs instead of reusing a half-written folder.
+    monkeypatch.undo()
+    _stub(monkeypatch, captured)
+    again = rt.transcribe_recording(source, output_root=root)
+    assert again.reused is False
+    assert again.output_dir == folder
+    assert again.transcript_md.read_text("utf-8")

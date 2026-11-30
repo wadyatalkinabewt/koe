@@ -70,6 +70,15 @@ class DecodeError(RuntimeError):
     """Raised when the recording cannot be decoded for transcription."""
 
 
+class SourceChangedError(RuntimeError):
+    """The source file changed while it was being transcribed.
+
+    A file that a sync tool is still extending (a call being recorded) can be
+    replaced mid-run. The transcript would then cover only the earlier snapshot,
+    so nothing is written and the caller must try again with the finished file.
+    """
+
+
 @dataclass(frozen=True)
 class RecordingName:
     """What the recorder's filename convention tells us about a recording."""
@@ -357,14 +366,38 @@ def _record_source_identity(folder: Path, identity: dict[str, object]) -> None:
     )
 
 
-def _output_dir(root: Path, name: RecordingName, source: Path) -> Path:
+def _write_atomic(path: Path, write: Callable[[Path], object]) -> None:
+    """Write via a sibling `.tmp` file, then rename over the target.
+
+    A crash or restart mid-write leaves the old file (or none) rather than a
+    truncated one that a later run would treat as finished. The `.tmp` suffix is
+    excluded from the Documents sync share.
+    """
+    temp = path.with_name(path.name + ".tmp")
+    try:
+        write(temp)
+        temp.replace(path)
+    except BaseException:
+        try:
+            temp.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _output_dir(
+    root: Path,
+    name: RecordingName,
+    source: Path,
+    identity: dict[str, object] | None = None,
+) -> Path:
     """Return this recording's folder, creating no directories.
 
     Names follow Scribe (`yy_mm_dd_Contact`). Two calls with the same person on
     one day therefore share a base name, so the marker decides whether an
     existing folder is this recording (reuse) or another one (suffix `_2`).
     """
-    identity = _source_identity(source)
+    identity = identity if identity is not None else _source_identity(source)
     when = name.recorded_at or datetime.fromtimestamp(source.stat().st_mtime)
     descriptor = name.other_name or name.phone_number or source.stem
     base = f"{when.strftime('%y_%m_%d')}_{_slug(descriptor)}"
@@ -425,6 +458,11 @@ def transcribe_recording(
     if not source.is_file():
         raise FileNotFoundError(f"Recording not found: {source}")
 
+    # Fixed once, before any slow work: the marker must describe the exact bytes
+    # that were transcribed, not whatever the file has grown to by the end.
+    identity = _source_identity(source)
+    source_mtime_ns = source.stat().st_mtime_ns
+
     report("Inspecting recording...")
     details = probe_audio(source)
     if details["duration"] <= 0:
@@ -447,7 +485,7 @@ def transcribe_recording(
     )
 
     root = _resolve_root(output_root)
-    destination = _output_dir(root, parsed, source)
+    destination = _output_dir(root, parsed, source, identity)
     transcript_md_path = destination / "transcript.md"
     if transcript_md_path.exists() and not force:
         report("Transcript already exists; nothing to do.")
@@ -516,6 +554,21 @@ def transcribe_recording(
             )
             attribution = "diarization"
 
+    # Checked before the empty-result test: a snapshot that was replaced during
+    # the run says nothing reliable about the finished recording.
+    try:
+        unchanged = (
+            _source_identity(source) == identity
+            and source.stat().st_mtime_ns == source_mtime_ns
+        )
+    except OSError:
+        unchanged = False
+    if not unchanged:
+        raise SourceChangedError(
+            f"{source.name} changed while it was being transcribed; nothing was "
+            "written. Retry once the file has finished syncing."
+        )
+
     if not segments:
         raise DecodeError("No speech was detected in this recording.")
 
@@ -535,19 +588,30 @@ def transcribe_recording(
         direction=direction,
     )
 
-    _record_source_identity(destination, _source_identity(source))
-    transcript_md_path.write_text(markdown, encoding="utf-8")
+    _record_source_identity(destination, identity)
 
+    # Order matters: transcript.md is the "done" signal (a later run reuses the
+    # folder as soon as it exists), so it is written last and atomically. A crash
+    # before that point re-runs the recording instead of leaving a partial result
+    # that looks finished.
     report("Writing transcript...")
-    transcript_pdf_path = render_transcript_pdf(
-        segments=segments,
-        meeting_name=title,
-        participants=participants,
-        started_at=started_at,
-        duration_seconds=duration,
-        recorder_name=owner,
-        output_path=destination / "transcript.pdf",
-        direction=direction,
+    transcript_pdf_path = destination / "transcript.pdf"
+    _write_atomic(
+        transcript_pdf_path,
+        lambda target: render_transcript_pdf(
+            segments=segments,
+            meeting_name=title,
+            participants=participants,
+            started_at=started_at,
+            duration_seconds=duration,
+            recorder_name=owner,
+            output_path=target,
+            direction=direction,
+        ),
+    )
+    _write_atomic(
+        transcript_md_path,
+        lambda target: target.write_text(markdown, encoding="utf-8"),
     )
 
     summary_md_path: Path | None = None
