@@ -40,6 +40,8 @@ instance, confirm that no snippet or Scribe recording is active.
 - `run.py`: setup gate and application bootstrap.
 - `src/commands.py`: single-instance shortcut command channel.
 - `src/paths.py`: source and packaged runtime locations.
+- `src/crash_log.py`: unhandled-exception and native-fault logging to
+  `logs/crash.log` for every Koe process.
 - `src/main.py`: tray, hotkey, clipboard, and Scribe launch lifecycle.
 - `src/result_thread.py`: snippet capture and transcription lifecycle.
 - `src/microphone_mute.py`: Windows mute control for the selected snippet input.

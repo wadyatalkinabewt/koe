@@ -109,8 +109,18 @@ def run_transcribe_window():
     return main()
 
 
+def _process_label(argv: list[str]) -> str:
+    for flag in ("--scribe-window", "--transcribe-window", "--setup"):
+        if flag in argv:
+            return flag.removeprefix("--")
+    return "tray"
+
+
 if __name__ == "__main__":
     ensure_runtime_dirs()
+    from crash_log import install as install_crash_log
+
+    install_crash_log(_process_label(sys.argv))
     if "--scribe-window" in sys.argv:
         run_scribe_window()
         raise SystemExit(0)
