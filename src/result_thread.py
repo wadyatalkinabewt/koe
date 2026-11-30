@@ -27,6 +27,28 @@ _HOST_API_PRIORITY = {
 }
 
 
+# Show the Listening card even if a device opens but delivers no audio.
+_LISTENING_FALLBACK_SECONDS = 1.0
+_ONSET_SECONDS = 0.3
+
+
+def _log_onset_level(audio_data: np.ndarray, sample_rate: int) -> None:
+    """Log whether speech was already under way when capture began.
+
+    An opening level close to the whole-snippet level means the speaker was
+    talking before the first captured sample, i.e. words were clipped.
+    """
+    if audio_data.size == 0 or not sample_rate:
+        return
+    onset = audio_data[: int(sample_rate * _ONSET_SECONDS)].astype(np.float32)
+    whole = audio_data.astype(np.float32)
+    _debug(
+        f"  Onset level: first {int(_ONSET_SECONDS * 1000)} ms "
+        f"rms={np.sqrt(np.mean(onset**2)):.0f}, "
+        f"whole snippet rms={np.sqrt(np.mean(whole**2)):.0f}"
+    )
+
+
 def _rotate_log_if_needed():
     """Rotate debug.log if it exceeds max size."""
     try:
@@ -42,7 +64,7 @@ def _rotate_log_if_needed():
 def _debug(msg: str):
     """Write debug message to file with timestamp."""
     _rotate_log_if_needed()
-    timestamp = datetime.now().strftime("%H:%M:%S")
+    timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
     try:
         with open(_DEBUG_LOG, "a", encoding="utf-8") as f:
             f.write(f"[{timestamp}] {msg}\n")
@@ -360,6 +382,8 @@ class ResultThread(QThread):
         self.sample_rate = None
         self.cancel_requested = False
         self.mutex = QMutex()
+        # Created on the hotkey press; capture latency is measured from here.
+        self._requested_at = time.perf_counter()
 
     def stop_recording(self, reason: str = "unspecified"):
         """Stop the current recording session."""
@@ -412,8 +436,9 @@ class ResultThread(QThread):
             self.is_recording = True
             self.mutex.unlock()
 
-            _debug("  Emitting 'recording' status")
-            self.statusSignal.emit("recording")
+            # The Listening card is shown by _record_audio() once the microphone
+            # is actually delivering audio, so speech prompted by the card is
+            # never spoken into a stream that has not started yet.
             ConfigManager.console_print("Recording...")
             _debug("  Starting _record_audio()")
             audio_data = self._record_audio()
@@ -499,6 +524,9 @@ class ResultThread(QThread):
             self.stop_recording(reason="thread cleanup")
             _debug("ResultThread.run() FINISHED")
 
+    def _ms_since_request(self) -> float:
+        return (time.perf_counter() - self._requested_at) * 1000
+
     def _record_audio(self):
         """
         Record audio from the microphone in memory.
@@ -525,11 +553,14 @@ class ResultThread(QThread):
 
             audio_queue: Queue[np.ndarray] = Queue()
             callback_error = [None]  # Mutable container to capture callback errors
+            # PortAudio status flags (overflow etc.). Logged after capture: the
+            # real-time callback must not do file I/O.
+            callback_statuses: list[str] = []
 
-            def audio_callback(indata, frames, time, status):
+            def audio_callback(indata, frames, time_info, status):
                 try:
                     if status:
-                        ConfigManager.console_print(f"Audio callback status: {status}")
+                        callback_statuses.append(str(status))
                     if indata is None or len(indata) == 0:
                         return  # Skip empty frames
                     audio_queue.put(indata[:, 0].copy())
@@ -560,7 +591,8 @@ class ResultThread(QThread):
                 "  Capture configured: "
                 f"device={_device_label(selected_device)}, "
                 f"host_api={_device_host_api(selected_device)}, "
-                f"sample_rate={self.sample_rate}, frame_size={frame_size}"
+                f"sample_rate={self.sample_rate}, frame_size={frame_size}, "
+                f"{self._ms_since_request():.0f} ms after hotkey"
             )
             if selected_device != preferred_device:
                 _debug(
@@ -568,12 +600,36 @@ class ResultThread(QThread):
                 )
 
             with stream:
-                _debug("  Audio stream opened, entering recording loop")
+                stream_started_at = time.perf_counter()
+                _debug(
+                    "  Audio stream started "
+                    f"{self._ms_since_request():.0f} ms after hotkey, "
+                    "entering recording loop"
+                )
+                listening_shown = False
+
+                def show_listening(reason: str) -> None:
+                    nonlocal listening_shown
+                    listening_shown = True
+                    _debug(
+                        f"  {reason} {self._ms_since_request():.0f} ms after "
+                        "hotkey; showing Listening"
+                    )
+                    self.statusSignal.emit("recording")
+
                 while self.is_running and self.is_recording:
                     # Check for callback errors
                     if callback_error[0]:
                         _debug(f"  Callback error: {callback_error[0]}")
                         break
+
+                    if (
+                        not listening_shown
+                        and time.perf_counter() - stream_started_at
+                        >= _LISTENING_FALLBACK_SECONDS
+                    ):
+                        # A silent device still needs a visible, cancellable card.
+                        show_listening("No audio yet")
 
                     # Use timeout so we can check is_recording flag regularly.
                     try:
@@ -581,6 +637,8 @@ class ResultThread(QThread):
                     except Empty:
                         continue
 
+                    if not listening_shown:
+                        show_listening("First audio")
                     process_frame(frame)
 
                     # Drain any backlog so callback bursts do not overwrite audio.
@@ -622,12 +680,18 @@ class ResultThread(QThread):
                     _debug(f"  Flushed {flushed_frames} queued audio frames after stop")
 
             _debug("  Audio stream closed")
+            if callback_statuses:
+                _debug(
+                    f"  Audio callback reported {len(callback_statuses)} status "
+                    f"flag(s): {sorted(set(callback_statuses))}"
+                )
             audio_data = (
                 np.concatenate(recording).astype(np.int16, copy=False)
                 if recording
                 else np.array([], dtype=np.int16)
             )
             duration = len(audio_data) / self.sample_rate
+            _log_onset_level(audio_data, self.sample_rate)
 
             ConfigManager.console_print(
                 f"Recording finished. Size: {audio_data.size} samples, Duration: {duration:.2f} seconds"

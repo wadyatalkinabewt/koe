@@ -27,7 +27,7 @@ def _debug(message: str) -> None:
         _DEBUG_LOG.parent.mkdir(parents=True, exist_ok=True)
         with open(_DEBUG_LOG, "a", encoding="utf-8") as log_file:
             log_file.write(
-                f"[{datetime.now().strftime('%H:%M:%S')}] [status_window] {message}\n"
+                f"[{datetime.now().strftime('%H:%M:%S.%f')[:-3]}] [status_window] {message}\n"
             )
     except Exception:
         pass

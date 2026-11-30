@@ -719,3 +719,118 @@ def test_selected_microphone_is_unmuted_before_capture(monkeypatch, mute_error):
     else:
         thread._record_audio()
         assert events == [("unmute", 25), "capture", "close"]
+
+
+def _single_wasapi_mic(monkeypatch, result_thread, stream_class):
+    devices = [
+        {
+            "name": "WASAPI Mic",
+            "hostapi": 0,
+            "max_input_channels": 1,
+            "default_samplerate": 48000.0,
+        }
+    ]
+    monkeypatch.setattr(result_thread.sd, "InputStream", stream_class)
+    monkeypatch.setattr(
+        result_thread.sd,
+        "query_hostapis",
+        lambda index=None: (
+            [{"name": "Windows WASAPI", "default_input_device": 0}]
+            if index is None
+            else {"name": "Windows WASAPI", "default_input_device": 0}
+        ),
+    )
+    monkeypatch.setattr(
+        result_thread.sd,
+        "query_devices",
+        lambda device=None, kind=None: devices if device is None else devices[device],
+    )
+
+
+def test_listening_is_shown_only_once_the_microphone_delivers_audio(monkeypatch):
+    import result_thread
+    from result_thread import ResultThread
+
+    thread = ResultThread()
+    thread.is_recording = True
+    thread.is_running = True
+    events = []
+    frame = np.ones((1440, 1), dtype=np.int16)
+
+    class FakeInputStream:
+        def __init__(self, *args, callback, **kwargs):
+            self.callback = callback
+            events.append("opened")
+
+        def __enter__(self):
+            events.append("started")
+            for _ in range(6):
+                self.callback(frame, 1440, None, None)
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    def on_status(status):
+        events.append(f"status:{status}")
+        thread.stop_recording()
+
+    monkeypatch.setattr(
+        result_thread, "_refresh_input_devices", lambda: events.append("refresh")
+    )
+    _single_wasapi_mic(monkeypatch, result_thread, FakeInputStream)
+    thread.statusSignal.connect(on_status)
+
+    audio = thread._record_audio()
+
+    assert events == ["refresh", "opened", "started", "status:recording"]
+    assert audio is not None and len(audio) == 6 * 1440
+
+
+def test_silent_device_still_shows_a_cancellable_listening_card(monkeypatch):
+    import result_thread
+    from result_thread import ResultThread
+
+    thread = ResultThread()
+    thread.is_recording = True
+    thread.is_running = True
+    statuses = []
+
+    class SilentInputStream:
+        def __init__(self, *args, callback, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    def on_status(status):
+        statuses.append(status)
+        thread.cancel_recording()
+
+    monkeypatch.setattr(result_thread, "_LISTENING_FALLBACK_SECONDS", 0.0)
+    monkeypatch.setattr(result_thread, "_refresh_input_devices", lambda: True)
+    _single_wasapi_mic(monkeypatch, result_thread, SilentInputStream)
+    thread.statusSignal.connect(on_status)
+
+    assert thread._record_audio() is None
+    assert statuses == ["recording"]
+
+
+def test_run_does_not_show_listening_before_capture_starts(monkeypatch):
+    from result_thread import ResultThread
+
+    thread = ResultThread()
+    statuses = []
+    thread.statusSignal.connect(statuses.append)
+
+    def record_audio():
+        assert statuses == [], "Listening must wait for the live microphone"
+        return None
+
+    monkeypatch.setattr(thread, "_record_audio", record_audio)
+    thread.run()
+
+    assert "recording" not in statuses

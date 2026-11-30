@@ -254,7 +254,8 @@ def test_result_thread_retries_only_rejected_chunk_and_recovers_whole_audio(
     assert calls[1:] == [calls[1]] * 3
     assert all(("no_verbatim", "true") in data for _audio, data in calls)
     assert delays == [5.0, 10.0]
-    assert states[:4] == ["recording", "transcribing", "retrying", "retrying"]
+    # _record_audio is stubbed here; it owns the "recording" (Listening) status.
+    assert states[:3] == ["transcribing", "retrying", "retrying"]
     if final_success:
         assert results == stored == ["first chunk second chunk. "]
         assert len(diagnostics) == 1

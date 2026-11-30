@@ -70,7 +70,7 @@ MAX_MISTRAL_DURATION_SECONDS = 60 * 60
 
 
 def _debug(message: str) -> None:
-    timestamp = datetime.now().strftime("%H:%M:%S")
+    timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
     try:
         with open(_DEBUG_LOG, "a", encoding="utf-8") as log_file:
             log_file.write(f"[{timestamp}] [transcription] {message}\n")
