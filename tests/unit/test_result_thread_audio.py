@@ -521,7 +521,6 @@ def test_successful_snippet_never_persists_audio(
         assert sample_rate == 48000
         return "done" if transcription_outcome == "success" else ""
 
-    monkeypatch.setattr(result_thread, "_DEBUG_LOG", tmp_path / "debug.log")
     monkeypatch.setattr(thread, "_record_audio", record_audio)
     monkeypatch.setattr(result_thread, "transcribe", transcribe)
 

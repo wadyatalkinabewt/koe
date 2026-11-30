@@ -42,6 +42,9 @@ instance, confirm that no snippet or Scribe recording is active.
 - `src/paths.py`: source and packaged runtime locations.
 - `src/crash_log.py`: unhandled-exception and native-fault logging to
   `logs/crash.log` for every Koe process.
+- `src/debug_log.py`: the single writer for `logs/debug.log` (dated,
+  millisecond lines; 1 MB rotation keeping four backups), shared by the tray,
+  child windows and the phone watcher.
 - `src/main.py`: tray, hotkey, clipboard, and Scribe launch lifecycle.
 - `src/result_thread.py`: snippet capture and transcription lifecycle.
 - `src/microphone_mute.py`: Windows mute control for the selected snippet input.

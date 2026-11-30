@@ -2,7 +2,6 @@ import os
 import time
 import traceback
 import wave
-from datetime import datetime
 from pathlib import Path
 from queue import Empty, Queue
 
@@ -10,15 +9,12 @@ import numpy as np
 import sounddevice as sd
 from PyQt5.QtCore import QMutex, QThread, pyqtSignal
 
+import debug_log
 from microphone_mute import ensure_microphone_unmuted
-from paths import logs_dir, snippet_recovery_path
+from paths import snippet_recovery_path
 from transcription import transcribe
 from utils import ConfigManager
 
-# Debug logging to file with rotation
-_DEBUG_LOG = logs_dir() / "debug.log"
-_DEBUG_LOG.parent.mkdir(parents=True, exist_ok=True)
-_MAX_LOG_SIZE = 1 * 1024 * 1024  # 1MB
 _HOST_API_PRIORITY = {
     "Windows WASAPI": 0,
     "Windows DirectSound": 1,
@@ -49,27 +45,8 @@ def _log_onset_level(audio_data: np.ndarray, sample_rate: int) -> None:
     )
 
 
-def _rotate_log_if_needed():
-    """Rotate debug.log if it exceeds max size."""
-    try:
-        if _DEBUG_LOG.exists() and _DEBUG_LOG.stat().st_size > _MAX_LOG_SIZE:
-            backup = _DEBUG_LOG.with_suffix(".log.1")
-            if backup.exists():
-                backup.unlink()
-            _DEBUG_LOG.rename(backup)
-    except OSError:
-        pass
-
-
 def _debug(msg: str):
-    """Write debug message to file with timestamp."""
-    _rotate_log_if_needed()
-    timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
-    try:
-        with open(_DEBUG_LOG, "a", encoding="utf-8") as f:
-            f.write(f"[{timestamp}] {msg}\n")
-    except OSError:
-        pass
+    debug_log.write(msg)
 
 
 def _discard_previous_snippet_recovery() -> None:

@@ -9,7 +9,6 @@ in the system tray. Audio capture happens in ResultThread; transcription
 import sys
 import threading
 import time
-from datetime import datetime
 from pathlib import Path
 
 import pyperclip
@@ -26,7 +25,8 @@ from compat import (
     set_app_user_model_id,
 )
 from key_listener import KeyListener
-from paths import config_path, install_root, logs_dir, resource_path, source_root
+from paths import config_path, install_root, resource_path, source_root
+import debug_log
 from result_thread import ResultThread
 from ui import theme
 from ui.initialization_window import InitializationWindow
@@ -34,16 +34,8 @@ from ui.settings_window import SettingsWindow
 from ui.status_window import StatusWindow
 from utils import ConfigManager
 
-_DEBUG_LOG = logs_dir() / "debug.log"
-
-
 def _debug(msg: str):
-    try:
-        _DEBUG_LOG.parent.mkdir(parents=True, exist_ok=True)
-        with open(_DEBUG_LOG, "a", encoding="utf-8") as f:
-            f.write(f"[{datetime.now().strftime('%H:%M:%S.%f')[:-3]}] {msg}\n")
-    except Exception:
-        pass
+    debug_log.write(msg)
 
 
 def tray_menu_position(cursor: QPoint, menu_size: QSize, available: QRect) -> QPoint:

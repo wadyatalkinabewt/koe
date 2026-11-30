@@ -31,11 +31,10 @@ import yaml
 from dotenv import load_dotenv
 
 from paths import config_path, default_snippets_dir, env_path, logs_dir
+import debug_log
 from providers import deepgram, mistral, snippet_http
 from utils import ConfigManager
 
-_DEBUG_LOG = logs_dir() / "debug.log"
-_DEBUG_LOG.parent.mkdir(parents=True, exist_ok=True)
 
 MAX_SNIPPETS = 25
 MAX_DEBUG_SNIPPETS = 5
@@ -70,12 +69,7 @@ MAX_MISTRAL_DURATION_SECONDS = 60 * 60
 
 
 def _debug(message: str) -> None:
-    timestamp = datetime.now().strftime("%H:%M:%S.%f")[:-3]
-    try:
-        with open(_DEBUG_LOG, "a", encoding="utf-8") as log_file:
-            log_file.write(f"[{timestamp}] [transcription] {message}\n")
-    except Exception:
-        pass
+    debug_log.write(message, "transcription")
 
 
 # ---------- snippet storage ----------

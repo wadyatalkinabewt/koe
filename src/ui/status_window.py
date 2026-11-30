@@ -1,7 +1,6 @@
 import os
 import sys
 import time
-from datetime import datetime
 
 from PyQt5.QtCore import QRectF, Qt, QTimer, pyqtSignal, pyqtSlot
 from PyQt5.QtGui import QBrush, QColor, QMouseEvent, QPainter, QPainterPath, QPen
@@ -16,21 +15,11 @@ from PyQt5.QtWidgets import (
 
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from paths import logs_dir
+import debug_log
 from ui import theme
 
-_DEBUG_LOG = logs_dir() / "debug.log"
-
-
 def _debug(message: str) -> None:
-    try:
-        _DEBUG_LOG.parent.mkdir(parents=True, exist_ok=True)
-        with open(_DEBUG_LOG, "a", encoding="utf-8") as log_file:
-            log_file.write(
-                f"[{datetime.now().strftime('%H:%M:%S.%f')[:-3]}] [status_window] {message}\n"
-            )
-    except Exception:
-        pass
+    debug_log.write(message, "status_window")
 
 
 class StateIndicator(QWidget):
