@@ -996,3 +996,42 @@ def test_quiet_audio_normalization_ignores_single_sample_click():
     assert normalized.dtype == np.int16
     assert np.max(np.abs(normalized)) <= 32767
     assert np.mean(np.abs(normalized[1:])) > 2000
+
+
+@pytest.mark.parametrize(
+    ("function_name", "key_names"),
+    [
+        ("transcribe_elevenlabs", ("ELEVENLABS_API_KEY", "ELEVEN_API_KEY", "XI_API_KEY")),
+        ("transcribe_deepgram", ("DEEPGRAM_API_KEY",)),
+        ("transcribe_mistral", ("MISTRAL_API_KEY",)),
+    ],
+)
+def test_missing_provider_key_fails_instead_of_returning_empty_text(
+    monkeypatch, function_name, key_names
+):
+    import transcription
+
+    for name in key_names:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(transcription, "_load_env", lambda: None)
+    monkeypatch.setattr(transcription, "_provider_api_key", lambda _provider: "")
+    monkeypatch.setattr(transcription, "_api_key_from_env", lambda *_names: "")
+
+    with pytest.raises(RuntimeError, match="API_KEY is not set"):
+        getattr(transcription, function_name)(np.ones(1600, dtype=np.int16))
+
+
+@pytest.mark.parametrize("provider", ["deepgram", "mistral"])
+def test_provider_chunk_error_fails_instead_of_returning_partial_text(
+    monkeypatch, provider
+):
+    import transcription
+
+    monkeypatch.setattr(transcription, "_provider_api_key", lambda _provider: "key")
+    module = getattr(transcription, provider)
+    monkeypatch.setattr(
+        module, "transcribe_stream", lambda *_a, **_k: (None, f"{provider} HTTP 500")
+    )
+
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        getattr(transcription, f"transcribe_{provider}")(np.ones(1600, dtype=np.int16))

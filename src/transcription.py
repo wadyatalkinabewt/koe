@@ -962,7 +962,9 @@ def transcribe_elevenlabs(
     if not api_key:
         _debug("ELEVENLABS_API_KEY not set")
         ConfigManager.console_print("Error: ELEVENLABS_API_KEY not set in .env")
-        return ""
+        # Raise, never return "": an empty success would discard the audio
+        # instead of saving the recovery WAV.
+        raise RuntimeError("ELEVENLABS_API_KEY is not set in .env")
 
     sample_rate = int(sample_rate or 16000)
     audio_int16 = _ensure_int16(audio_data)
@@ -994,7 +996,9 @@ def transcribe_deepgram(audio_data: np.ndarray, sample_rate: int = 16000) -> str
     if not api_key:
         _debug("DEEPGRAM_API_KEY not set")
         ConfigManager.console_print("Error: DEEPGRAM_API_KEY not set in .env")
-        return ""
+        # Raise, never return "": an empty success would discard the audio
+        # instead of saving the recovery WAV.
+        raise RuntimeError("DEEPGRAM_API_KEY is not set in .env")
     sample_rate = int(sample_rate or 16000)
     audio_int16 = _ensure_int16(audio_data)
     max_samples = _chunk_max_samples(sample_rate)
@@ -1013,7 +1017,9 @@ def transcribe_deepgram(audio_data: np.ndarray, sample_rate: int = 16000) -> str
         )
         if error:
             _debug(error)
-            continue
+            # Skipping a failed chunk would return partial text as success and
+            # drop the audio; fail so the whole recording is kept for recovery.
+            raise RuntimeError(error)
         text = _elevenlabs_result_text(result or {})
         if text:
             parts.append(text)
@@ -1026,7 +1032,9 @@ def transcribe_mistral(audio_data: np.ndarray, sample_rate: int = 16000) -> str:
     if not api_key:
         _debug("MISTRAL_API_KEY not set")
         ConfigManager.console_print("Error: MISTRAL_API_KEY not set in .env")
-        return ""
+        # Raise, never return "": an empty success would discard the audio
+        # instead of saving the recovery WAV.
+        raise RuntimeError("MISTRAL_API_KEY is not set in .env")
     sample_rate = int(sample_rate or 16000)
     audio_int16 = _ensure_int16(audio_data)
     max_samples = _chunk_max_samples(sample_rate)
@@ -1046,7 +1054,9 @@ def transcribe_mistral(audio_data: np.ndarray, sample_rate: int = 16000) -> str:
         )
         if error:
             _debug(error)
-            continue
+            # Skipping a failed chunk would return partial text as success and
+            # drop the audio; fail so the whole recording is kept for recovery.
+            raise RuntimeError(error)
         text = _elevenlabs_result_text(result or {})
         if text:
             parts.append(text)
