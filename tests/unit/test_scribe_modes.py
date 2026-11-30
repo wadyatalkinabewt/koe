@@ -813,3 +813,31 @@ def test_no_speech_retry_preserves_reserved_meeting_folder_and_local_audio(
     assert mic.exists()
     assert loopback.exists()
     assert (source_dir / "meeting-mix.wav").exists()
+
+
+def test_summary_pdf_failure_keeps_both_transcript_documents(tmp_path, monkeypatch):
+    from meeting import summarizer, summary_pdf
+    from meeting.app import SUMMARY_FAILED
+
+    def broken_render(*_args, **_kwargs):
+        raise RuntimeError("reportlab exploded")
+
+    monkeypatch.setattr(summary_pdf, "render_summary_pdf", broken_render)
+    meeting_dir, _source_dir, completed, errors, _statuses = _run_summary_worker(
+        tmp_path,
+        monkeypatch,
+        api_key="test-key",
+        analyze=lambda *_a, **_k: summarizer.MeetingAnalysis(
+            summary="# Summary Contract\n\n## Summary\n\nDone.\n",
+            speaker_mapping={},
+        ),
+    )
+
+    _assert_pdf(meeting_dir / "transcript.pdf")
+    assert "Transcript survives." in (meeting_dir / "transcript.md").read_text(
+        encoding="utf-8"
+    )
+    assert not (meeting_dir / "summary.pdf").exists()
+    assert not (meeting_dir / "summary.md").exists()
+    assert completed == [(str(meeting_dir), "", SUMMARY_FAILED)]
+    assert errors == []

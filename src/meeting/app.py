@@ -393,6 +393,10 @@ class MeetingWorker(QThread):
                 output_path=transcript_path,
                 notes_text=self.notes_text,
             )
+            # Written with the PDF so no later failure (summary, relabelling,
+            # audio) can leave a run without both transcript documents.
+            transcript_markdown_path = meeting_dir / "transcript.md"
+            transcript_markdown_path.write_text(transcript_md, encoding="utf-8")
 
             # ----- optional contextual speaker resolution + summary -----
             summary_text = None
@@ -431,6 +435,7 @@ class MeetingWorker(QThread):
                             notes_text=self.notes_text,
                         )
                         contextual_path = meeting_dir / ".transcript-contextual.pdf"
+                        contextual_md_path = meeting_dir / ".transcript-contextual.md"
                         try:
                             render_transcript_pdf(
                                 segments=contextual_segments,
@@ -442,38 +447,43 @@ class MeetingWorker(QThread):
                                 output_path=contextual_path,
                                 notes_text=self.notes_text,
                             )
+                            contextual_md_path.write_text(
+                                contextual_transcript_md, encoding="utf-8"
+                            )
+                            # Both documents are relabelled together.
                             os.replace(contextual_path, transcript_path)
+                            os.replace(contextual_md_path, transcript_markdown_path)
                         finally:
                             contextual_path.unlink(missing_ok=True)
+                            contextual_md_path.unlink(missing_ok=True)
                         all_segments = contextual_segments
                         participants = contextual_participants
                         transcript_md = contextual_transcript_md
+
+                    if summary_text is not None:
+                        from meeting.summary_pdf import render_summary_pdf
+
+                        render_summary_pdf(
+                            summary_text,
+                            summary_path,
+                            meeting_name=self.meeting_subject,
+                            participants=participants,
+                            started_at=self.started_at,
+                            duration_seconds=duration,
+                            recorder_name=self.user_name,
+                            meeting_mode=self.meeting_mode,
+                            participant_name=self.participant_name,
+                        )
                     summary_status = SUMMARY_READY
                 except Exception as exc:
                     summary_text = None
                     summary_status = SUMMARY_FAILED
+                    summary_path.unlink(missing_ok=True)
                     ConfigManager.console_print(
                         f"Scribe summary generation failed: {exc}"
                     )
 
-            if summary_text is not None:
-                from meeting.summary_pdf import render_summary_pdf
-
-                render_summary_pdf(
-                    summary_text,
-                    summary_path,
-                    meeting_name=self.meeting_subject,
-                    participants=participants,
-                    started_at=self.started_at,
-                    duration_seconds=duration,
-                    recorder_name=self.user_name,
-                    meeting_mode=self.meeting_mode,
-                    participant_name=self.participant_name,
-                )
-
-            transcript_markdown_path = meeting_dir / "transcript.md"
             summary_markdown_path = meeting_dir / "summary.md"
-            transcript_markdown_path.write_text(transcript_md, encoding="utf-8")
             if summary_text is not None:
                 summary_markdown_path.write_text(summary_text, encoding="utf-8")
             else:
