@@ -27,11 +27,12 @@ from urllib.parse import quote
 
 import numpy as np
 import requests
+import urllib3.exceptions
 import yaml
 from dotenv import load_dotenv
 
-from paths import config_path, default_snippets_dir, env_path, logs_dir
 import debug_log
+from paths import config_path, default_snippets_dir, env_path, logs_dir
 from providers import deepgram, mistral, snippet_http
 from utils import ConfigManager
 
@@ -60,6 +61,9 @@ ELEVENLABS_SNIPPET_CONNECT_TIMEOUT = 10.0
 ELEVENLABS_SNIPPET_HEDGE_DELAY = 15.0
 ELEVENLABS_SNIPPET_MAX_ATTEMPTS = 3
 ELEVENLABS_SNIPPET_RETRY_DELAYS = (5.0, 10.0)
+# A DNS or refused-connection failure returns instantly; pause briefly so the
+# single pre-upload retry is not spent inside the same network blip.
+ELEVENLABS_SNIPPET_CONNECT_FAILURE_DELAY = 2.0
 # A pending loser must finish before another snippet can launch a second request.
 _SNIPPET_HEDGE_SLOT = threading.BoundedSemaphore(1)
 MAX_CORRECTION_LENGTH = 100
@@ -299,8 +303,9 @@ def _elevenlabs_post(
 
     The initial request may get one parallel hedge after 15 seconds. Explicit
     transient 429s retry sequentially, after 5/10 seconds for attempts 2/3 (or
-    longer Retry-After). A pre-upload connection timeout gets one immediate
-    retry. All consume the same budget. Never add a retry while a request is
+    longer Retry-After). A pre-upload connection failure (connect timeout, DNS
+    failure or refused connection: nothing was uploaded) gets one retry. All
+    consume the same budget. Never add a retry while a request is
     pending; any late successful response still gets provider-side deletion.
     Meetings never use this path. A hedge may incur duplicate STT charges.
     """
@@ -399,11 +404,11 @@ def _elevenlabs_post(
             )
             _debug(f"ElevenLabs snippet busy; attempt {sent + 1} in {delay:.1f}s")
         elif not connection_retried:
-            # ConnectTimeout means no upload was submitted. Keep its existing
-            # one-retry behaviour, but count it against the shared budget.
+            # No connection was established, so no upload was submitted. Retry
+            # once, counting against the shared budget.
             connection_retried = True
-            delay = 0.0
-            _debug("ElevenLabs connection timed out before upload; retrying once")
+            delay = max(item.retry_after for item in responses)
+            _debug("ElevenLabs connection failed before upload; retrying once")
         else:
             return None, reply.error
         notify_retry()
@@ -418,6 +423,24 @@ def _elevenlabs_post(
         )
         retry.start()
         reply = replies.get()
+
+
+def _failed_before_connecting(exc: BaseException) -> bool:
+    """True only when no connection was made (DNS failure, refused), so nothing
+    was uploaded. Follows explicit wrapping only (requests -> MaxRetryError ->
+    NewConnectionError), never implicit exception context."""
+    pending, seen = [exc], set()
+    while pending:
+        current = pending.pop()
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, urllib3.exceptions.NewConnectionError):
+            return True
+        pending.append(getattr(current, "reason", None))
+        pending.append(current.__cause__)
+        pending.extend(a for a in getattr(current, "args", ()) if isinstance(a, BaseException))
+    return False
 
 
 def _elevenlabs_post_once(
@@ -443,6 +466,16 @@ def _elevenlabs_post_once(
         return _SnippetReply(error="ElevenLabs connection timeout", retry_kind="connect")
     except requests.Timeout:
         return _SnippetReply(error="ElevenLabs timeout")
+    except requests.ConnectionError as exc:
+        if _failed_before_connecting(exc):
+            return _SnippetReply(
+                error=f"ElevenLabs connection failed: {exc}",
+                retry_kind="connect",
+                retry_after=ELEVENLABS_SNIPPET_CONNECT_FAILURE_DELAY,
+            )
+        # Possibly after the upload (e.g. the server dropped the connection):
+        # ambiguous, so never retried.
+        return _SnippetReply(error=f"ElevenLabs request error: {exc}")
     except requests.RequestException as exc:
         return _SnippetReply(error=f"ElevenLabs request error: {exc}")
 

@@ -271,3 +271,47 @@ def test_result_thread_retries_only_rejected_chunk_and_recovers_whole_audio(
             assert recovered.getnframes() == len(audio)
             assert recovered.readframes(len(audio)) == audio.astype("<i2").tobytes()
     assert not list(tmp_path.glob("*.tmp.wav"))
+
+
+def _dns_failure():
+    """The exact chain requests raises when the API host cannot be resolved."""
+    from urllib3.exceptions import MaxRetryError, NameResolutionError
+
+    reason = NameResolutionError("api.elevenlabs.io", None, OSError("getaddrinfo failed"))
+    return requests.ConnectionError(MaxRetryError(None, "/v1/speech-to-text", reason))
+
+
+def test_dns_failure_before_upload_retries_once_after_a_pause(transport):
+    tr, install, calls, delays, deleted = transport
+    install([_dns_failure(), response()])
+    states = []
+    result, error = tr._elevenlabs_post(
+        io.BytesIO(b"audio"), [], "test", 180, status_callback=states.append
+    )
+    assert error is None
+    assert result == {"text": "recovered", "transcription_id": "test-id"}
+    assert len(calls) == 2
+    assert delays == [tr.ELEVENLABS_SNIPPET_CONNECT_FAILURE_DELAY]
+    assert states == ["retrying"]
+    assert deleted == ["test-id"]
+
+
+def test_repeated_dns_failure_gives_up_after_its_single_retry(transport):
+    tr, install, calls, _delays, _deleted = transport
+    install([_dns_failure(), _dns_failure(), response()])
+    result, error = tr._elevenlabs_post(io.BytesIO(b"audio"), [], "test", 180)
+    assert result is None
+    assert error.startswith("ElevenLabs connection failed")
+    assert len(calls) == 2
+
+
+def test_connection_dropped_after_connecting_is_not_retried(transport):
+    tr, install, calls, delays, _deleted = transport
+    from urllib3.exceptions import ProtocolError
+
+    install([requests.ConnectionError(ProtocolError("Connection aborted.",
+                                                     ConnectionResetError()))])
+    result, error = tr._elevenlabs_post(io.BytesIO(b"audio"), [], "test", 180)
+    assert result is None and error
+    assert len(calls) == 1
+    assert delays == []
