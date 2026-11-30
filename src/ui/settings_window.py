@@ -390,6 +390,13 @@ class SettingsWindow(BaseWindow):
         self._save_timer.start()
 
     def _save_values(self) -> None:
+        try:
+            # Pick up hand edits to config.yaml first; Settings values then win
+            # only for the keys this window owns.
+            ConfigManager.merge_user_config_from_file()
+        except Exception as exc:
+            self._show_save_failure(exc)
+            return
         ConfigManager.set_config_value(
             self.user_name_input.text().strip() or None, "profile", "user_name"
         )
@@ -437,11 +444,14 @@ class SettingsWindow(BaseWindow):
             self.save_status_label.setText("Saved")
             self.save_status_label.setToolTip("")
         except Exception as exc:
-            self._save_failed = True
-            self.save_status_label.show()
-            self.save_status_label.setText("Couldn’t Save")
-            self.save_status_label.setStyleSheet(f"color: {theme.ERROR_COLOR};")
-            self.save_status_label.setToolTip(str(exc))
+            self._show_save_failure(exc)
+
+    def _show_save_failure(self, exc: Exception) -> None:
+        self._save_failed = True
+        self.save_status_label.show()
+        self.save_status_label.setText("Couldn’t Save")
+        self.save_status_label.setStyleSheet(f"color: {theme.ERROR_COLOR};")
+        self.save_status_label.setToolTip(str(exc))
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key_Escape:

@@ -1229,3 +1229,42 @@ def test_tray_entries_read_as_plain_actions(qapp):
     assert "Transcribe file" in joined
     assert "Scribe meeting" not in joined
     assert "Transcribe recording" not in joined
+
+
+def test_settings_save_keeps_config_edits_made_while_koe_runs(qapp):
+    import yaml
+
+    from paths import config_path
+    from ui.settings_window import SettingsWindow
+
+    window = SettingsWindow()
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # A correction added by hand after Koe loaded its settings.
+    path.write_text(
+        "transcription_options:\n  corrections:\n    coi: Koe\n", encoding="utf-8"
+    )
+    window.user_name_input.setText("Alex Autosave")
+    window._save_values()
+
+    saved = yaml.safe_load(path.read_text(encoding="utf-8"))
+    assert saved["transcription_options"]["corrections"] == {"coi": "Koe"}
+    assert saved["profile"]["user_name"] == "Alex Autosave"
+    assert window.save_status_label.text() == "Saved"
+    window.close()
+
+
+def test_settings_refuses_to_overwrite_an_unreadable_config(qapp):
+    from paths import config_path
+    from ui.settings_window import SettingsWindow
+
+    window = SettingsWindow()
+    path = config_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    broken = "transcription_options:\n  corrections: [unclosed\n"
+    path.write_text(broken, encoding="utf-8")
+    window._save_values()
+
+    assert path.read_text(encoding="utf-8") == broken
+    assert window.save_status_label.text() == "Couldn’t Save"
+    window.close()

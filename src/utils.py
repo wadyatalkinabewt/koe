@@ -179,8 +179,12 @@ class ConfigManager:
                 # Recurse into nested sections
                 self._validate_config_section(user_value, schema_value, current_path)
 
-    def load_user_config(self, config_file=None):
-        """Load user configuration and merge with default config."""
+    def load_user_config(self, config_file=None, strict=False):
+        """Load user configuration and merge with default config.
+
+        With ``strict``, an unreadable or malformed file raises instead of being
+        ignored, so a following save can never replace it.
+        """
 
         def deep_update(source, overrides, schema):
             for key, value in overrides.items():
@@ -210,12 +214,27 @@ class ConfigManager:
                 with open(config_file, encoding="utf-8") as file:
                     user_config = yaml.safe_load(file) or {}
                     if not isinstance(user_config, dict):
+                        if strict:
+                            raise ValueError(f"{config_file} is not a settings mapping")
                         return
                     # Validate before merging
                     self._validate_config_section(user_config, self.schema)
                     deep_update(self.config, user_config, self.schema)
             except yaml.YAMLError:
+                if strict:
+                    raise
                 print("Error in configuration file. Using default configuration.")
+
+    @classmethod
+    def merge_user_config_from_file(cls, config_file=None):
+        """Re-read the private config over memory before Settings saves.
+
+        Koe keeps the config it loaded at startup. Without this, an autosave
+        would write that snapshot back and silently undo edits made to
+        config.yaml while Koe was running (corrections, for example). Raises if
+        the file cannot be read, so the save is refused rather than destructive.
+        """
+        cls.get_instance().load_user_config(config_file, strict=True)
 
     @classmethod
     def save_config(cls, config_file=None):
