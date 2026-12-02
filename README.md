@@ -1,10 +1,8 @@
-<img src="assets/koe-icon.png" alt="Koe app icon" width="80" align="right">
+# <img src="assets/koe-icon.png" alt="Koe app icon" width="36" align="absmiddle">&nbsp;Koe
 
-# Koe
+**Instant voice snippets and diarised meeting transcripts straight from the Windows tray.**
 
-**Instant voice snippets and diarized meeting transcripts straight from the Windows tray.**
-
-[![Windows tests](https://github.com/wadyatalkinabewt/koe/actions/workflows/tests.yml/badge.svg)](https://github.com/wadyatalkinabewt/koe/actions/workflows/tests.yml) &nbsp; `Windows 11` · `Python 3.13` · `ElevenLabs Scribe v3` · `MIT / GPLv3`
+[![Windows tests](https://github.com/wadyatalkinabewt/koe/actions/workflows/tests.yml/badge.svg)](https://github.com/wadyatalkinabewt/koe/actions/workflows/tests.yml) &nbsp; Windows&nbsp;11 · Python&nbsp;3.13 · ElevenLabs&nbsp;Scribe&nbsp;v3 · MIT&nbsp;/&nbsp;GPLv3
 
 Koe started as a way to remove typing as the bottleneck when working with large language models. Bind a hotkey or a mouse side button, press once to start speaking, press again when finished, and paste the transcribed text straight from the clipboard into an LLM composer.
 
@@ -12,13 +10,13 @@ Speed is only part of why that works well. Typing encourages deliberate, compres
 
 From there, Koe grew to cover meetings too, recording microphone and Windows system audio together into speaker-labelled transcripts and optional summaries.
 
-<p align="center">
-  <img src="assets/readme/workflows.png" alt="Koe Snippet and Scribe interface overview" width="100%">
-</p>
-
 ## How it works
 
 ### Snippets
+
+<p align="center">
+  <img src="assets/readme/snippet.png" alt="Koe Snippet floating status card moving from Listening to Transcribing and pasting a dictated prompt into an agent composer" width="100%">
+</p>
 
 - **Press-to-toggle hotkey:** `Ctrl+Shift+Space` by default (configurable in Settings). Press once to listen, press again to transcribe, apply local spelling corrections, append a trailing space, and copy to the clipboard.
 - **Mouse button or macro binding:** Map a mouse side button, macro pad key, or Stream Deck button either to your hotkey chord or to `.\.venv\Scripts\pythonw.exe run.py --snippet`, which toggles capture on the running tray process over localhost without opening a console window.
@@ -27,19 +25,23 @@ From there, Koe grew to cover meetings too, recording microphone and Windows sys
 
 ### Scribe
 
+<p align="center">
+  <img src="assets/readme/scribe.png" alt="Koe Scribe desktop window recording an online two-person meeting alongside live meeting notes" width="100%">
+</p>
+
 - **Explicit mode choice:** Open **Record meeting...** from the tray menu and choose **Online** or **In person**, then **2 participants** or **3+ participants**.
 - **One aligned mono upload:** Mixes microphone and Windows WASAPI loopback audio onto a single 16 kHz mono timeline before uploading once to Scribe v3 (`use_multi_channel=false`), keeping speakers in sync without billing twice.
 - **Grounded speaker attribution:** Online modes use local microphone energy to identify your voice (and map the second speaker in 1-on-1 calls). In-person modes treat the microphone as a shared room and keep neutral speaker labels unless the optional OpenRouter pass validates a name from exact transcript quotes.
 - **PDF and Markdown output:** Writes `transcript.pdf` and `transcript.md` (with any live meeting notes appended) to `Documents\Koe\Scribe`. When `OPENROUTER_API_KEY` is configured, also writes `summary.pdf` and `summary.md` (`Summary`, `Key Decisions`, `Topics Discussed`, `Action Items`, `Open Questions`).
 
+<p align="center">
+  <img src="assets/readme/transcript.png" alt="Example Koe Scribe speaker-labelled transcript PDF" width="49%">&nbsp;<img src="assets/readme/summary.png" alt="Example Koe Scribe structured summary PDF" width="49%">
+</p>
+
 ### Transcribe file
 
-- **Existing audio or video:** Open **Transcribe file...** from the tray menu (or call `recording_transcript.transcribe_recording` from Python) to decode any `ffmpeg`-supported file into `Documents\Koe\Transcripts`.
-- **Stereo channel attribution:** When a stereo recording separates speakers onto left and right channels, Koe reads speaker turns directly from channel energy and skips diarization; mono or correlated stereo files fall back to Scribe v3 diarization.
-
-<p align="center">
-  <img src="assets/readme/documents.png" alt="Example Koe transcript and summary PDFs" width="100%">
-</p>
+- **Existing audio or video:** Open **Transcribe file...** from the tray menu (or call `transcribe_recording` in `recording_transcript.py`) to decode any `ffmpeg`-supported file into `Documents\Koe\Transcripts` with the same Markdown and PDF output.
+- **Stereo channel attribution:** When a stereo recording separates speakers onto left and right channels, Koe reads speaker turns directly from channel energy and skips diarisation; mono or correlated stereo files fall back to Scribe v3 diarisation.
 
 ## Setup
 
@@ -54,7 +56,7 @@ python -m venv .venv
 First launch prompts for:
 
 1. **Your name** (used to label your speaker turns in transcripts).
-2. **ElevenLabs API key:** Create a key in the [ElevenLabs console](https://elevenlabs.io/app/api/api-keys) with only **Speech to Text -> Access** enabled. User, History, and admin permissions are not needed, and setup checks Speech to Text access without spending credits.
+2. **ElevenLabs API key:** Create a key in the [ElevenLabs console](https://elevenlabs.io/app/api/api-keys) with only **Speech to Text → Access** enabled. User, History, and admin permissions are not needed, and setup checks Speech to Text access without spending credits.
 3. **OpenRouter API key (optional):** Create a key on [OpenRouter](https://openrouter.ai/workspaces/default/keys) to enable structured meeting summaries (`google/gemini-4-hydrogen` with medium reasoning). Without it, Scribe finishes in transcript-only mode.
 
 **Transcribe file** also requires `ffmpeg` and `ffprobe` on `PATH`; Snippets and Scribe do not.
@@ -84,6 +86,6 @@ Matches ignore case and always output the configured target spelling. Koe re-rea
 
 See the [operator guide](docs/OPERATOR_GUIDE.md) for detailed runtime behaviour and the [development guide](docs/DEVELOPMENT.md) for module boundaries and verification commands.
 
-## License
+## Licence
 
 Koe's original source code is released under the [MIT License](LICENSE). Because Koe links against the GPLv3 build of PyQt5, any combined Koe and PyQt5 binary distribution is governed by the [GNU General Public License v3](COPYING.GPL-3.0). Third-party dependencies retain their respective licences; see [Riverbank Computing](https://www.riverbankcomputing.com/software/pyqt) for PyQt licensing details.
