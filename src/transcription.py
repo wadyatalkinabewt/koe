@@ -12,6 +12,7 @@ import io
 import math
 import os
 import re
+import socket
 import threading
 import time
 import wave
@@ -56,9 +57,6 @@ ELEVENLABS_SNIPPET_CONNECT_TIMEOUT = 10.0
 ELEVENLABS_SNIPPET_HEDGE_DELAY = 15.0
 ELEVENLABS_SNIPPET_MAX_ATTEMPTS = 3
 ELEVENLABS_SNIPPET_RETRY_DELAYS = (5.0, 10.0)
-# A DNS or refused-connection failure returns instantly; pause briefly so the
-# single pre-upload retry is not spent inside the same network blip.
-ELEVENLABS_SNIPPET_CONNECT_FAILURE_DELAY = 2.0
 # A pending loser must finish before another snippet can launch a second request.
 _SNIPPET_HEDGE_SLOT = threading.BoundedSemaphore(1)
 MAX_CORRECTION_LENGTH = 100
@@ -269,12 +267,13 @@ def _elevenlabs_post(
     """One snippet recovery budget: at most three uploads of this audio chunk.
 
     The initial request may get one parallel hedge after 15 seconds. Explicit
-    transient 429s retry sequentially, after 5/10 seconds for attempts 2/3 (or
-    longer Retry-After). A pre-upload connection failure (connect timeout, DNS
-    failure or refused connection: nothing was uploaded) gets one retry. All
-    consume the same budget. Never add a retry while a request is
-    pending; any late successful response still gets provider-side deletion.
-    Meetings never use this path. A hedge may incur duplicate STT charges.
+    transient 429s and fast pre-upload connection failures (DNS, refused, or
+    unreachable socket: nothing was uploaded) retry sequentially after 5/10
+    seconds for attempts 2/3 (or longer Retry-After). A pre-upload connect
+    timeout (already 10 seconds) gets one immediate retry. All consume the same
+    budget. Never add a retry while a request is pending; any late successful
+    response still gets provider-side deletion. Meetings never use this path.
+    A hedge may incur duplicate STT charges.
     """
     audio = buffer.getvalue()
     replies = Queue()
@@ -363,19 +362,26 @@ def _elevenlabs_post(
             return None, terminal.error
         if sent >= ELEVENLABS_SNIPPET_MAX_ATTEMPTS:
             return None, reply.error
-        busy = [item for item in responses if item.retry_kind == "busy"]
-        if busy:
+        backed_off = [
+            item for item in responses if item.retry_kind in ("busy", "unreachable")
+        ]
+        if backed_off:
             delay = max(
                 ELEVENLABS_SNIPPET_RETRY_DELAYS[sent - 1],
-                *(item.retry_after for item in busy),
+                *(item.retry_after for item in backed_off),
             )
-            _debug(f"ElevenLabs snippet busy; attempt {sent + 1} in {delay:.1f}s")
+            reason = (
+                "busy"
+                if any(item.retry_kind == "busy" for item in backed_off)
+                else "connection failed before upload"
+            )
+            _debug(f"ElevenLabs snippet {reason}; attempt {sent + 1} in {delay:.1f}s")
         elif not connection_retried:
-            # No connection was established, so no upload was submitted. Retry
-            # once, counting against the shared budget.
+            # ConnectTimeout already waited 10s with no upload submitted. Retry
+            # once immediately, counting against the shared budget.
             connection_retried = True
-            delay = max(item.retry_after for item in responses)
-            _debug("ElevenLabs connection failed before upload; retrying once")
+            delay = 0.0
+            _debug("ElevenLabs connection timed out before upload; retrying once")
         else:
             return None, reply.error
         notify_retry()
@@ -392,22 +398,48 @@ def _elevenlabs_post(
         reply = replies.get()
 
 
-def _failed_before_connecting(exc: BaseException) -> bool:
-    """True only when no connection was made (DNS failure, refused), so nothing
-    was uploaded. Follows explicit wrapping only (requests -> MaxRetryError ->
-    NewConnectionError), never implicit exception context."""
+def _pre_connect_failure_label(exc: BaseException) -> str | None:
+    """Concise reason when no connection was made (nothing uploaded), else None.
+
+    Follows explicit wrapping only (requests -> MaxRetryError ->
+    NewConnectionError), never implicit exception context.
+    """
     pending, seen = [exc], set()
+    saw_new_connection = False
+    saw_dns = False
+    saw_refused = False
     while pending:
         current = pending.pop()
         if current is None or id(current) in seen:
             continue
         seen.add(id(current))
-        if isinstance(current, urllib3.exceptions.NewConnectionError):
-            return True
+        if isinstance(current, urllib3.exceptions.NameResolutionError):
+            saw_new_connection = True
+            saw_dns = True
+        elif isinstance(current, urllib3.exceptions.NewConnectionError):
+            saw_new_connection = True
+        elif isinstance(current, socket.gaierror):
+            saw_dns = True
+        elif isinstance(current, ConnectionRefusedError):
+            saw_refused = True
         pending.append(getattr(current, "reason", None))
         pending.append(current.__cause__)
-        pending.extend(a for a in getattr(current, "args", ()) if isinstance(a, BaseException))
-    return False
+        pending.extend(
+            a for a in getattr(current, "args", ()) if isinstance(a, BaseException)
+        )
+    if not saw_new_connection:
+        return None
+    if saw_dns:
+        return "ElevenLabs connection failed (DNS)"
+    if saw_refused:
+        return "ElevenLabs connection failed (refused)"
+    return "ElevenLabs connection failed (unreachable)"
+
+
+def _failed_before_connecting(exc: BaseException) -> bool:
+    """True only when no connection was made (DNS failure, refused), so nothing
+    was uploaded."""
+    return _pre_connect_failure_label(exc) is not None
 
 
 def _elevenlabs_post_once(
@@ -434,12 +466,10 @@ def _elevenlabs_post_once(
     except requests.Timeout:
         return _SnippetReply(error="ElevenLabs timeout")
     except requests.ConnectionError as exc:
-        if _failed_before_connecting(exc):
-            return _SnippetReply(
-                error=f"ElevenLabs connection failed: {exc}",
-                retry_kind="connect",
-                retry_after=ELEVENLABS_SNIPPET_CONNECT_FAILURE_DELAY,
-            )
+        label = _pre_connect_failure_label(exc)
+        if label is not None:
+            _debug(f"ElevenLabs snippet attempt {attempt} pre-connect error: {exc}")
+            return _SnippetReply(error=label, retry_kind="unreachable")
         # Possibly after the upload (e.g. the server dropped the connection):
         # ambiguous, so never retried.
         return _SnippetReply(error=f"ElevenLabs request error: {exc}")

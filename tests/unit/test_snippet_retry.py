@@ -280,28 +280,75 @@ def _dns_failure():
     return requests.ConnectionError(MaxRetryError(None, "/v1/speech-to-text", reason))
 
 
-def test_dns_failure_before_upload_retries_once_after_a_pause(transport):
+def _refused_failure():
+    """The exact chain requests raises when the TCP connection is refused."""
+    from urllib3.exceptions import MaxRetryError, NewConnectionError
+
+    reason = NewConnectionError(object(), "Failed to establish a new connection")
+    reason.__cause__ = ConnectionRefusedError(10061, "Connection refused")
+    return requests.ConnectionError(MaxRetryError(None, "/v1/speech-to-text", reason))
+
+
+@pytest.mark.parametrize("final_success", [False, True])
+def test_dns_failure_before_upload_uses_three_attempt_backoff_budget(
+    transport, final_success
+):
     tr, install, calls, delays, deleted = transport
-    install([_dns_failure(), response()])
+    install([
+        _dns_failure(),
+        _dns_failure(),
+        response() if final_success else _dns_failure(),
+    ])
     states = []
     result, error = tr._elevenlabs_post(
         io.BytesIO(b"audio"), [], "test", 180, status_callback=states.append
     )
-    assert error is None
-    assert result == {"text": "recovered", "transcription_id": "test-id"}
-    assert len(calls) == 2
-    assert delays == [tr.ELEVENLABS_SNIPPET_CONNECT_FAILURE_DELAY]
-    assert states == ["retrying"]
-    assert deleted == ["test-id"]
+    assert len(calls) == 3
+    assert delays == [5.0, 10.0]
+    assert states == ["retrying", "retrying"]
+    if final_success:
+        assert error is None
+        assert result == {"text": "recovered", "transcription_id": "test-id"}
+        assert deleted == ["test-id"]
+    else:
+        assert result is None
+        assert error == "ElevenLabs connection failed (DNS)"
+        assert deleted == []
 
 
-def test_repeated_dns_failure_gives_up_after_its_single_retry(transport):
-    tr, install, calls, _delays, _deleted = transport
-    install([_dns_failure(), _dns_failure(), response()])
+def test_refused_connection_and_busy_share_three_attempt_budget(transport):
+    tr, install, calls, delays, _deleted = transport
+    install([_refused_failure(), response(429), _refused_failure()])
     result, error = tr._elevenlabs_post(io.BytesIO(b"audio"), [], "test", 180)
     assert result is None
-    assert error.startswith("ElevenLabs connection failed")
-    assert len(calls) == 2
+    assert error == "ElevenLabs connection failed (refused)"
+    assert len(calls) == 3
+    assert delays == [5.0, 10.0]
+
+
+def test_failed_snippet_notification_keeps_reason_visible_below_short_recovery_header(
+    transport, tmp_path, monkeypatch
+):
+    import result_thread
+
+    tr, install, _calls, _delays, _deleted = transport
+    install([_dns_failure(), _dns_failure(), _dns_failure()])
+    monkeypatch.setattr(tr, "_api_key_from_env", lambda *_names: "test-key")
+    monkeypatch.setattr(tr, "_normalize_quiet_audio", lambda audio: audio)
+    thread = result_thread.ResultThread()
+    thread.sample_rate = 48000
+    recovery = tmp_path / "recoverable-snippet.wav"
+    monkeypatch.setattr(thread, "_record_audio", lambda: np.ones(4800, dtype=np.int16))
+    monkeypatch.setattr(result_thread, "snippet_recovery_path", lambda: recovery)
+    errors = []
+    thread.errorSignal.connect(errors.append)
+
+    thread.run()
+
+    assert errors == [
+        f"Audio saved to {recovery} (the next Snippet deletes it).\n"
+        "ElevenLabs connection failed (DNS)"
+    ]
 
 
 def test_connection_dropped_after_connecting_is_not_retried(transport):

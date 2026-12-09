@@ -82,9 +82,11 @@ instance, confirm that no snippet or Scribe recording is active.
   the next Snippet start deletes. Saving recovery audio makes no provider
   request; failure notifications report the save outcome and deletion warning.
 - ElevenLabs Snippets share three attempts per ten-minute audio chunk across
-  the initial upload, one optional 15-second pending-request hedge, one allowed
-  pre-upload connection-failure retry, and transient-429 retries. Busy retries
-  wait 5/10 seconds before attempts 2/3, respecting a longer `Retry-After`.
+  the initial upload, one optional 15-second pending-request hedge, one
+  immediate pre-upload connect-timeout retry, and sequential retries for
+  pre-upload DNS/refused/unreachable failures and transient-429 responses.
+  Sequential DNS/refused and busy retries wait 5/10 seconds before attempts
+  2/3, respecting a longer `Retry-After`.
   Only `system_busy` and `too_many_concurrent_requests` are eligible 429 codes;
   no new retry starts while another request for that chunk is pending. Retried
   requests do not get their own hedge. Earlier completed chunks are not resent.

@@ -79,7 +79,7 @@ Matches ignore case and always output the configured target spelling. Koe re-rea
 ## Audio handling, retries, and privacy
 
 - **In-memory snippet audio:** Normal snippet recordings stay in memory and are never written to disk. Cancelling a recording or hitting a failed transcription atomically writes one `logs/recoverable-snippet.wav` so long dictation is not lost; starting the next snippet deletes that file.
-- **Bounded snippet retries:** Snippet uploads share a three-attempt budget per audio chunk across the initial upload, a 15-second slow-request hedge, one pre-upload connection retry, and transient ElevenLabs busy (`429`) retries.
+- **Bounded snippet retries:** Snippet uploads share a three-attempt budget per audio chunk across the initial upload, a 15-second slow-request hedge, pre-upload connection retries, and transient ElevenLabs busy (`429`) retries.
 - **Immediate remote deletion:** Every decoded ElevenLabs response is deleted from ElevenLabs using `DELETE /v1/speech-to-text/transcripts/{transcription_id}`. Snippets copy text to the clipboard immediately while deletion finishes in the background; Scribe deletes before completing the job.
 - **Optional meeting audio:** Raw meeting WAVs (`microphone.wav` and `meeting-audio.wav`) are deleted after document generation unless **Save Scribe meeting audio** is turned on in Settings. Temporary audio is preserved if transcription fails.
 - **OpenRouter boundary:** OpenRouter is called only when summary generation is enabled and an API key is present. Requests set `provider.zdr=true`, which follows your OpenRouter account Safety Retention settings. If OpenRouter fails, Koe keeps the completed transcript and skips summary files cleanly.

@@ -46,10 +46,12 @@ Snippets use one shared budget of **three upload attempts per audio chunk**
   **10 seconds before attempt 3**, or longer if `Retry-After` requests it. A
   parallel recovery already counts as attempt 2, leaving at most one more
   attempt. No 429 retry starts while another request for that chunk is pending.
-- Connection establishment has a 10-second timeout and retains one pre-upload
-  retry (immediately after a connect timeout, or after a 2-second pause on DNS
-  or refused-connection errors). That retry uses the same three-attempt budget.
-  Subsequent attempts do not each get another parallel recovery.
+- Connection establishment has a 10-second timeout. A pre-upload connect
+  timeout gets one immediate retry, while fast pre-upload DNS, refused, or
+  unreachable connection errors (where nothing was uploaded) retry sequentially
+  after **5 seconds before attempt 2** and **10 seconds before attempt 3**,
+  sharing the same three-attempt budget. Subsequent attempts do not each get
+  another parallel recovery.
 - Authentication, payment, quota, unknown errors, and ambiguous post-upload
   timeouts do not trigger this retry sequence. A valid empty success is not
   retried. Only the rejected chunk is resubmitted, not earlier completed chunks.

@@ -487,9 +487,8 @@ class ResultThread(QThread):
                 if recovery:
                     _debug(f"  Snippet transcription failed: recovery saved to {recovery}")
                     error_msg = (
-                        f"Audio saved to {recovery}. "
-                        "Copy or recover it before starting another Snippet; "
-                        f"the next Snippet deletes it.\n{error_msg}"
+                        f"Audio saved to {recovery} "
+                        f"(the next Snippet deletes it).\n{error_msg}"
                     )
                 else:
                     error_msg = f"Could not save recovery audio.\n{error_msg}"
